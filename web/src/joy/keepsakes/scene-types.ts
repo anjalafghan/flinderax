@@ -16,4 +16,22 @@ export interface SceneDef {
   close: string;
   /** The drawing: /keepsakes/<file>, our own static SVG (never user text), content-hashed. */
   file: string;
+  /** A 3D one, made for one kept date: its pictures instead of a drawing. */
+  made?: Made;
+}
+
+/** A 3D keepsake made for one kept date (`made` on a date from the server; `jar/api/history.rs`). */
+export interface Made {
+  id: number;
+  name: string;
+  open: string;
+  close: string;
+  width: number;
+  height: number;
+  /** Frames of its moment, then frames of one whole turn. */
+  moment: number;
+  turn: number;
+  /** Signed links: the picture at rest, and the pack of frames. */
+  still: string;
+  pack: string;
 }

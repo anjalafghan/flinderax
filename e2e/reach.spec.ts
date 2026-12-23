@@ -2,7 +2,8 @@ import type { Locator, Page } from "@playwright/test";
 
 import { expect, test } from "./fixtures";
 import { seedGold } from "./gold";
-import { PASSWORD, register, reviewUntil, uniqueName } from "./helpers";
+import { PASSWORD, register, reviewUntil, startJar, uniqueName } from "./helpers";
+import { aDateWithAKeepsake } from "./made";
 
 // Every feature a person can use has a control they can reach by tapping, starting from Today:
 // the main menu, then the place's tab, then any link or "More" on the page. No URL is typed after
@@ -174,6 +175,22 @@ test.describe("every feature is reachable by tapping from Today", () => {
     await page.locator("#password").fill(NEW);
     await page.locator("form:visible button[type=submit]").click();
     await expect(page).not.toHaveURL(/\/auth/);
+  });
+
+  test("a date's own 3D keepsake: play it from Kept", async ({ page }) => {
+    const name = uniqueName("reachk");
+    await register(page, name);
+    await startJar(page);
+    await aDateWithAKeepsake(page, name);
+    // Kept folds each date into a row; open it.
+    await from_today(page, "Us", "Kept", [{ button: /An evening walk/ }]);
+    const it = page.getByRole("button", { name: /^A donut on a stand, from An evening walk/ });
+    await it.scrollIntoViewIfNeeded();
+    await tall(it);
+    // New, it plays once by itself; a touch puts it back.
+    await expect(it).toHaveAttribute("aria-expanded", "true");
+    await it.click();
+    await expect(it).toHaveAttribute("aria-expanded", "false");
   });
 
   test("a person's page: dates, catch-ups, archive", async ({ page }) => {

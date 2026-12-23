@@ -1,4 +1,6 @@
 // Generated from the Dates API structs (T4); `BudgetState` is `joy::api::BudgetView`.
+import type { Made } from "../keepsakes/scene-types";
+
 import type { BudgetView, PastMonth, Rollover } from "@/services/generated";
 export type { PastMonth, Rollover };
 export type BudgetState = BudgetView;
@@ -39,6 +41,8 @@ export interface KeptView {
   photo_url: string | null;
   /** Every photo: the main one first (the cover), then oldest first. */
   photos: KeptPhoto[];
+  /** The 3D keepsake made for this date. */
+  made?: Made;
   /** Room for more photos on this date. */
   can_add_photo: boolean;
   /** The bank payments you linked as what this date cost (yours only; their sum is the cost). */

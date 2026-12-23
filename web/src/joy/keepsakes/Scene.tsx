@@ -13,6 +13,7 @@ import {
 import type { SceneDef } from "./scene-types";
 import { mountInTurn, takeTurn, useCue, whenSmooth } from "./smooth";
 import { edgeUrl, stillUrl, withoutGrain } from "./stills";
+import { MadeArt, MadeButton } from "./MadeArt";
 
 export type { SceneDef };
 
@@ -123,16 +124,7 @@ const settle = (e: React.PointerEvent<HTMLElement>) => {
 };
 const tilt = { onPointerMove: turn, onPointerLeave: settle };
 
-/** Just the drawing. `open` plays its moment (the Year shelf opens it while hovered); `ghost` shows
- *  a slip's keepsake before it's ours: the shape of it, in grey. */
-export function SceneArt({
-  scene,
-  open = false,
-  ghost = false,
-  eager = false,
-  turning = false,
-  className = "",
-}: {
+interface ArtProps {
   scene: SceneDef;
   /** On show: its moment waits until the page is steady, then it turns to show its thickness. */
   turning?: boolean;
@@ -140,7 +132,34 @@ export function SceneArt({
   ghost?: boolean;
   eager?: boolean;
   className?: string;
-}) {
+}
+
+interface ButtonProps {
+  scene: SceneDef;
+  what: string;
+  className?: string;
+  arrive?: boolean;
+  playing?: boolean;
+  onArrived?: () => void;
+  /** It hangs in something you swipe sideways, so a finger there never turns it. */
+  swipes?: boolean;
+}
+
+/** Just the drawing. `open` plays its moment (the Year shelf opens it while hovered); `ghost` shows
+ *  a slip's keepsake before it's ours: the shape of it, in grey. */
+export function SceneArt(props: ArtProps) {
+  return props.scene.made ? <MadeArt {...props} /> : <DrawnArt {...props} />;
+}
+
+function DrawnArt({
+  scene,
+  open = false,
+  ghost = false,
+  eager = false,
+  turning = false,
+  className = "",
+}: ArtProps) {
+
   const ref = useRef<HTMLSpanElement>(null);
   const text = useSvg(scene, useNear(ref, eager), eager);
   const cue = useCue(open && turning && !!text);
@@ -165,21 +184,19 @@ export function SceneArt({
 /** The keepsake you can touch. `what` names the date for a screen reader: "Cat café, 9 Nov".
  *  `playing`: its place in a show plays it (the gallery, as you reach it) until it is touched.
  *  `arrive`: the first time it's seen it plays its moment by itself, marked new, then calls `onArrived`. */
-export function SceneButton({
+export function SceneButton(props: ButtonProps) {
+  return props.scene.made ? <MadeButton {...props} /> : <DrawnButton {...props} />;
+}
+
+function DrawnButton({
   scene,
   what,
   className = "",
   arrive = false,
   playing = false,
   onArrived,
-}: {
-  scene: SceneDef;
-  what: string;
-  className?: string;
-  arrive?: boolean;
-  playing?: boolean;
-  onArrived?: () => void;
-}) {
+}: ButtonProps) {
+
   const ref = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [fresh, setFresh] = useState(arrive);

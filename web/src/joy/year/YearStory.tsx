@@ -6,7 +6,7 @@ import { X } from "lucide-react";
 
 import { burst, PAPERS } from "@/motion/fx";
 import { SceneArt } from "../keepsakes/Scene";
-import { sceneFor } from "../keepsakes/scene-find";
+import { keepsakeOf } from "../keepsakes/made";
 import { printOf, thumbOf } from "../photo";
 import type { YearView } from "./api";
 import { under, warm } from "./warm";
@@ -90,7 +90,7 @@ export function YearStory({ v, onClose }: { v: YearView; onClose: () => void }) 
   const photos = v.photos.slice(0, MOST_PHOTOS);
   const scenes = useMemo(
     () => v.keepsakes.flatMap((k) => {
-      const scene = sceneFor(k.slip_key || k.title, k.visit);
+      const scene = keepsakeOf(k.made, k.slip_key || k.title, k.visit);
       return scene ? [{ k, scene }] : [];
     }).slice(-8),
     [v.keepsakes],

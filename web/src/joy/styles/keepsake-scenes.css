@@ -660,3 +660,23 @@
 .joy .mu-title {
   text-shadow: none;
 }
+
+/* 3D keepsakes (keepsakes/MadeArt.tsx): a picture at rest, a canvas over it while it plays. No
+   filter and no layer of its own: at rest it is one image over one gradient. */
+.joy .ksc.ksc-made { filter: none; perspective: none; }
+.joy .ksm { position: relative; display: block; width: 100%; aspect-ratio: var(--ar); }
+.joy .ksm > :is(img, canvas) { position: absolute; inset: 0; display: block; width: 100%; height: 100%; max-width: none; object-fit: contain; border: 0; border-radius: 0; box-shadow: none; filter: none; user-select: none; -webkit-user-drag: none; }
+/* The shadow under its round base: the same from every side, so it is drawn here and not in the pictures. */
+.joy .ksm::before { content: ""; position: absolute; left: 0; right: -2%; bottom: -7%; aspect-ratio: 2.2; background: radial-gradient(closest-side, rgb(24 14 8 / 0.5) 74%, rgb(24 14 8 / 0.22) 87%, rgb(24 14 8 / 0.06) 95%, transparent); }
+.joy .ksm > canvas { visibility: hidden; }
+.joy .ksm.is-live > canvas { visibility: visible; }
+.joy .ksm.is-live > img { visibility: hidden; }
+.joy .ksc-made.ksc-btn { touch-action: pan-y; }
+.joy .ksc-made.ksc-btn.is-swiped { touch-action: auto; }
+.joy .ksc-made.ksc-btn.open:not(.is-swiped) { cursor: grab; }
+.joy .ksc-made.ksc-btn.open:not(.is-swiped):active { cursor: grabbing; }
+.joy .ksm.is-busy::after { content: ""; position: absolute; left: 50%; bottom: 4%; width: 26px; height: 26px; margin-left: -13px; border-radius: 50%; border: 3px solid rgb(0 0 0 / 0.14); border-top-color: #e5637a; animation: ksm-wait 0.9s linear infinite; }
+@keyframes ksm-wait { to { rotate: 1turn; } }
+.joy .ksm-hint { position: absolute; left: 50%; bottom: 0; translate: -50% 40%; padding: 5px 12px; border-radius: 999px; background: #2b2320; color: #fff8ec; font: 600 13px/1.2 Figtree, "Instrument Sans", sans-serif; white-space: nowrap; pointer-events: none; animation: ksc-new-in 0.5s cubic-bezier(0.3, 1.5, 0.5, 1) both; }
+/* A date with no photo shows its keepsake on its folded row in Kept. */
+.joy .k-row-p.k-row-made { object-fit: contain; background: none; border-color: transparent; }

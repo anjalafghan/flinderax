@@ -56,6 +56,9 @@ pub struct Entry {
     pub cabs: String,
     /// -2..=2, so each piece sits at its own angle.
     pub tilt: i64,
+    /// The 3D keepsake made for this very date, when there is one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub made: Option<super::history::Made>,
 }
 
 /// Money spent on a date that wasn't a slip.
@@ -164,6 +167,7 @@ fn entry_of(ctx: &Ctx, i: usize, r: &YearRow) -> Entry {
         over,
         cabs: if cabs > 0 { ctx.money(cabs) } else { String::new() },
         tilt: [-2, 1, -1, 2, 0][i % 5],
+        made: None,
     }
 }
 
@@ -252,7 +256,8 @@ pub async fn page(
     let rows: Vec<_> = rows(&s.db, couple, year, s.utc_offset_minutes).await?.into_iter().filter(|r| r.month == i64::from(month)).collect();
 
     let (best, avg_rating) = best_and_average(ctx, &rows);
-    let entries = rows.iter().enumerate().map(|(i, r)| entry_of(ctx, i, r)).collect();
+    let made = db::keepsakes::of_couple(&s.db, couple).await?;
+    let entries = rows.iter().enumerate().map(|(i, r)| Entry { made: made.get(&r.id).map(super::history::made_of), ..entry_of(ctx, i, r) }).collect();
     let others = db::other_spending_in_month(&s.db, couple, &key)
         .await?
         .into_iter()

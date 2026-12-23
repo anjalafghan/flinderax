@@ -32,7 +32,8 @@ import {
 } from "../kept/helpers";
 import { behavior, nextFrame, useDealIn } from "../kept/motion";
 import { SealedSlip, Slip } from "../kept/Slip";
-import { sceneFor, visitsOf } from "../keepsakes/scene-find";
+import { keepsakeOf } from "../keepsakes/made";
+import { visitsOf } from "../keepsakes/scene-find";
 import "../kept/kept.css";
 
 const KEPT_PATH = "/joy/kept";
@@ -144,7 +145,7 @@ export default function KeptPage() {
       .filter((h) => !h.sealed && h.day && h.day <= todayIst());
     const visits = visitsOf(done);
     return new Map(
-      done.map((h) => [h.id, sceneFor(h.title, visits.get(h.id))] as const),
+      done.map((h) => [h.id, keepsakeOf(h.made, h.title, visits.get(h.id))] as const),
     );
   }, [months]);
 

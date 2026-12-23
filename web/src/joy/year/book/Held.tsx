@@ -6,7 +6,7 @@ import { X } from "lucide-react";
 
 import { Keepsake } from "../../keepsakes/Keepsake";
 import { SceneButton } from "../../keepsakes/Scene";
-import { sceneFor } from "../../keepsakes/scene-find";
+import { keepsakeOf } from "../../keepsakes/made";
 import { printOf, thumbOf } from "../../photo";
 import { getMonth, yearKeys } from "../api";
 import { under } from "../warm";
@@ -35,7 +35,7 @@ function InHand({ kept, year, onPhotos, onClose }: { kept: Kept; year: number; o
   // The note is on the month's own page; the rest is already here.
   const q = useQuery({ queryKey: yearKeys.month(String(year), month), queryFn: () => getMonth(String(year), month), retry: false });
   const entry = q.data?.entries.find((e) => e.slip_key === d.slip_key && e.day === d.day && e.visit === d.visit);
-  const scene = sceneFor(d.slip_key, d.visit);
+  const scene = keepsakeOf(d.made, d.slip_key, d.visit);
   const cover = photos[0];
   return (
     <div className="bh-in">
@@ -77,7 +77,7 @@ function InHand({ kept, year, onPhotos, onClose }: { kept: Kept; year: number; o
           </p>
         )}
         {entry?.note && <p className="bh-note">“{entry.note}”</p>}
-        {scene && <p className="bh-hint">Tap the keepsake to play it</p>}
+        {scene && <p className="bh-hint">{scene.made ? "Tap the keepsake to play it, then drag to turn it" : "Tap the keepsake to play it"}</p>}
         <Link className="bh-link" to={d.href}>
           Everything from {NAMES[Number(month) - 1]}
         </Link>

@@ -8,7 +8,7 @@ import { ApiError } from "../api";
 import { errText } from "../components/useBusy";
 import { Keepsake, KeepsakeDefs } from "../keepsakes/Keepsake";
 import { SceneButton, TuckedPrint } from "../keepsakes/Scene";
-import { sceneFor } from "../keepsakes/scene-find";
+import { keepsakeOf } from "../keepsakes/made";
 import { keepsakeFor } from "../keepsakes/pick";
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
@@ -224,7 +224,7 @@ function Month({ v }: { v: MonthView }) {
             )}
 
             {entries.map((e, i) => {
-              const scene = sceneFor(e.slip_key, e.visit);
+              const scene = keepsakeOf(e.made, e.slip_key, e.visit);
               return scene ? (
                 <article
                   className="m-piece m-entry m-exhibit"

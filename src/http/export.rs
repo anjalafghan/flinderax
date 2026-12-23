@@ -184,6 +184,7 @@ fn dates_tables(who: usize) -> Vec<(&'static str, String)> {
         ),
         ("tasks", format!("SELECT t.* FROM joy_tasks t JOIN joy_history h ON h.id = t.history_id WHERE h.couple_id = ? AND t.history_id NOT IN ({sealed})")),
         ("date_photos", format!("SELECT p.* FROM joy_history_photos p JOIN joy_history h ON h.id = p.history_id WHERE h.couple_id = ? AND p.history_id NOT IN ({sealed})")),
+        ("date_keepsakes", format!("SELECT k.* FROM joy_keepsakes k JOIN joy_history h ON h.id = k.history_id WHERE h.couple_id = ? AND k.history_id NOT IN ({sealed})")),
         (
             "date_payments",
             format!(

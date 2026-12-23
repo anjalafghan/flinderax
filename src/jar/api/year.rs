@@ -243,6 +243,9 @@ pub struct YearDate {
     pub rating: i64,
     /// The month page it lives on.
     pub href: String,
+    /// The 3D keepsake made for this very date, when there is one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub made: Option<super::history::Made>,
 }
 
 #[derive(Debug, Serialize)]
@@ -341,7 +344,7 @@ fn photos_of(ctx: &Ctx, rows: &[YearRow]) -> Vec<YearPhoto> {
         .collect()
 }
 
-fn keepsakes_of(ctx: &Ctx, rows: &[YearRow], year: i32) -> Vec<YearDate> {
+fn keepsakes_of(ctx: &Ctx, rows: &[YearRow], year: i32, made: &std::collections::HashMap<i64, db::keepsakes::KeepsakeRow>) -> Vec<YearDate> {
     rows.iter()
         .map(|x| YearDate {
             title: ctx.personalize(&x.title),
@@ -354,6 +357,7 @@ fn keepsakes_of(ctx: &Ctx, rows: &[YearRow], year: i32) -> Vec<YearDate> {
             day: x.day_label.clone(),
             rating: x.rating.unwrap_or(0),
             href: format!("/joy/year/{year}/{}", x.month),
+            made: made.get(&x.id).map(super::history::made_of),
         })
         .collect()
 }
@@ -508,7 +512,7 @@ pub async fn page(State(s): State<AppState>, Extension((user_id, _)): User, Path
         money,
         cabs: if r.cabs > 0 { format!("{} in cabs", ctx.money(r.cabs)) } else { String::new() },
         photos,
-        keepsakes: keepsakes_of(ctx, &rows, year),
+        keepsakes: keepsakes_of(ctx, &rows, year, &db::keepsakes::of_couple(&s.db, couple).await?),
         share,
     }))
 }

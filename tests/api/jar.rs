@@ -232,3 +232,48 @@ async fn dates_money_is_typed_in_rupees() {
         assert_eq!((r.status, r.json["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("amount")), "{bad}: {}", r.text);
     }
 }
+
+#[tokio::test]
+async fn a_made_keepsake_shows_on_every_page_and_goes_with_its_date() {
+    let t = common::app().await;
+    let (a, b, c) = couple(&t, "madeanna", "madebela").await;
+    let (_, _, other) = couple(&t, "madecara", "madedina").await;
+    // An evening that never was a slip: the whole point.
+    let on = "2026-03-14";
+    let r = post_as(&t, "/api/dates/history/custom", &a, json!({"title": "A walk", "place": "", "setting": "local", "on": on, "cost": ""})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let id: i64 = sqlx::query_scalar("SELECT id FROM joy_history WHERE couple_id = ?").bind(&c).fetch_one(&t.db).await.unwrap();
+    let file = format!("k{id}-00000000000000aa");
+    t.exec(&format!("INSERT INTO joy_keepsakes (history_id, file, name, open, close, width, height, moment, turn) VALUES ({id}, '{file}', 'A donut', 'One more', 'Save it', 560, 480, 20, 48)")).await;
+    let dir = joy::state::test_photos_dir().join(&c);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(format!("{file}.webp")), b"still").unwrap();
+    std::fs::write(dir.join(format!("{file}.pack")), b"frames").unwrap();
+
+    let year = get_as(&t, "/api/dates/year/2026", &b).await.json;
+    let month = get_as(&t, "/api/dates/year/2026/3", &b).await.json;
+    let kept = get_as(&t, "/api/dates/kept", &b).await.json;
+    let made = &kept["months"][0]["items"][0]["made"];
+    for m in [made, &year["keepsakes"][0]["made"], &month["entries"][0]["made"]] {
+        assert_eq!((m["name"].as_str(), m["moment"].as_i64(), m["turn"].as_i64()), (Some("A donut"), Some(20), Some(48)), "{m}");
+    }
+    let (still, pack) = (made["still"].as_str().unwrap().to_string(), made["pack"].as_str().unwrap().to_string());
+    let got = t.get(&still).await;
+    assert_eq!((got.status, got.text.as_str(), got.headers["content-type"].to_str().unwrap()), (StatusCode::OK, "still", "image/webp"));
+    assert_eq!(t.get(&pack).await.text, "frames");
+    // The signature is for this file only, and without one there is nothing.
+    assert_eq!(t.get(&still.replace(".webp", ".pack")).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(t.get(still.split('?').next().unwrap()).await.status, StatusCode::FORBIDDEN);
+
+    // A surprise that is not revealed: gone from the pages, and its old link opens nothing.
+    t.exec(&format!("UPDATE joy_history SET surprise = 1, revealed = 0, drawn_by = 0 WHERE id = {id}")).await;
+    assert!(get_as(&t, "/api/dates/kept", &b).await.json["months"][0]["items"][0].get("made").is_none());
+    assert_eq!(t.get(&still).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(get_as(&t, "/api/export", &b).await.json["dates"]["date_keepsakes"].as_array().map_or(0, Vec::len), 0);
+    t.exec(&format!("UPDATE joy_history SET surprise = 0 WHERE id = {id}")).await;
+    assert_ne!(other, c);
+
+    assert_eq!(post_as(&t, &format!("/api/dates/history/{id}/delete"), &a, json!({})).await.status, StatusCode::OK);
+    assert_eq!(t.get(&still).await.status, StatusCode::NOT_FOUND);
+    assert!(!dir.join(format!("{file}.webp")).exists() && !dir.join(format!("{file}.pack")).exists(), "the pictures go with the date");
+}

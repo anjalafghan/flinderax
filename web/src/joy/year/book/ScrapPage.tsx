@@ -6,7 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { Keepsake } from "../../keepsakes/Keepsake";
 import { SceneArt } from "../../keepsakes/Scene";
-import { sceneFor } from "../../keepsakes/scene-find";
+import { keepsakeOf } from "../../keepsakes/made";
 import { whenSmooth } from "../../keepsakes/smooth";
 import { getMonth, yearKeys, type Entry } from "../api";
 import { under } from "../warm";
@@ -52,7 +52,7 @@ function Stuckdown({ k, entry, no, flip, underName, playing, onPick }: { k: Kept
   const seed = seedOf(`${d.slip_key} ${d.day}`);
   const album = hasMany(k) ? albumOf(photos.length, underName) : null;
   const at = album ? { photo: album.big[0], second: album.big[1], ...album.rest } : layoutOf(k);
-  const scene = sceneFor(d.slip_key, d.visit);
+  const scene = keepsakeOf(d.made, d.slip_key, d.visit);
   const tape = TAPES[seed % 4]!;
   const how = (seed >>> 3) % 3;
   return (

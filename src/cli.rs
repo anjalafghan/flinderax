@@ -23,7 +23,7 @@ pub fn database_url(get: impl Fn(&str) -> Option<String>) -> anyhow::Result<Stri
 }
 
 /// An existing database file, opened as the server opens it (WAL), never created.
-async fn open_existing(database_url: &str) -> anyhow::Result<SqliteConnection> {
+pub(crate) async fn open_existing(database_url: &str) -> anyhow::Result<SqliteConnection> {
     let options = crate::db::sqlite_options(database_url)?.create_if_missing(false);
     let file = options.get_filename().to_path_buf();
     if !file.is_file() {

@@ -1,5 +1,6 @@
 // The year and month pages' calls. Photo links are signed public URLs: use them in <img src> as-is.
 import type { Go } from "../api";
+import type { Made } from "../keepsakes/scene-types";
 import { get } from "../api";
 import type { ShareData } from "./layout";
 
@@ -71,6 +72,8 @@ export interface YearDate {
   rating: number;
   /** Its month page. */
   href: string;
+  /** The 3D keepsake made for this date. */
+  made?: Made;
 }
 
 export interface YearView {
@@ -129,6 +132,8 @@ export interface Entry {
   over: boolean;
   cabs: string;
   tilt: number;
+  /** The 3D keepsake made for this date. */
+  made?: Made;
 }
 export interface Other {
   amount: string;

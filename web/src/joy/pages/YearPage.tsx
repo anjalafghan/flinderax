@@ -31,7 +31,7 @@ import { mapGoTo } from "../paths";
 import { errText } from "../components/useBusy";
 import { Keepsake, KeepsakeDefs } from "../keepsakes/Keepsake";
 import { SceneArt } from "../keepsakes/Scene";
-import { sceneFor } from "../keepsakes/scene-find";
+import { keepsakeOf } from "../keepsakes/made";
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
@@ -474,7 +474,7 @@ function museum(all: YearKeep[]): { d: YearKeep; times: number }[] {
   const out: { d: YearKeep; times: number }[] = [];
   const seen = new Map<string, { d: YearKeep; times: number }>();
   for (const d of all) {
-    if (sceneFor(d.slip_key, d.visit)) {
+    if (keepsakeOf(d.made, d.slip_key, d.visit)) {
       out.push({ d, times: 1 });
       continue;
     }
@@ -501,7 +501,7 @@ function MuseumPiece({
   times: number;
 }) {
   const [live, setLive] = useState(false);
-  const scene = sceneFor(d.slip_key, d.visit);
+  const scene = keepsakeOf(d.made, d.slip_key, d.visit);
   const name = scene?.name;
   return (
     <li

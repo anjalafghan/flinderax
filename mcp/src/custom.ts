@@ -1,6 +1,6 @@
 // Days marked by hand ("the day we met", a night that wasn't a slip): list them, and fill in their
 // slips so they read like any slip from the jar. The server fills blanks only and never renames a
-// slip, because its illustrated keepsake is found by title.
+// slip, because its drawn keepsake is found by title.
 import { z } from "zod";
 import { shortHash } from "./inbox.ts";
 import { DATES, prompt, tool, type Ctx } from "./register.ts";
@@ -36,7 +36,7 @@ export const DRESS_PROMPT = [
   "2. For each, work out what it was from the title, the place and the day (look the place up if it is a real venue: what it is known for, the area, nearest station, hours, a link). Ask me what you can't know (what we did, how it felt) rather than inventing it.",
   "3. Show me, per day, the details you would add: notes (two or three warm, specific sentences in our voice, the way our other slips read: call dates_slips for examples), area, location, tags, energy, duration, best time, how long, indoor/outdoor, what to bring, station, link. And whether it should go in the jar to be drawn again: yes for a place or activity we'd repeat, no for a one-time milestone like the day we met.",
   "4. Only after my yes, call dates_dress_custom once per day. It fills blanks only; report what it filled and what it left alone.",
-  "5. The illustrated keepsake is code, not data: when you are in the flinderax repository, offer to draw one per day with the keepsake pipeline in tools/keepsakes (a short slip module using kit.py, keyed by the slip's title lower-cased, built with python3 tools/keepsakes/build.py, checked on the contact sheet), to the same bar as the KOKO keepsake. Outside the repository, list the days that still need one.",
+  "5. Any kept date can have a 3D keepsake of its own. When you are in the flinderax repository, offer the improve-the-kept skill (tools/keepsakes3d: ask me about the date first, then model it, check it and put it on the date). Outside the repository, list the days that still need one.",
   "Never touch slips that were drawn from the jar, and never reveal a sealed surprise or my partner's private answers.",
 ].join("\n");
 

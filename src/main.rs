@@ -3,6 +3,9 @@
 //!
 //! - `joy snapshot <path>`: a consistent, integrity-checked copy of the live database;
 //! - `joy errors [--days N]`: server-error counts per day and route (default 7 days, at most 30).
+//!
+//! Two more serve the 3D keepsakes (`tools/keepsakes3d`): `joy keepsakes` lists the kept dates one can
+//! be made for, `joy keepsake <date id> <folder>` puts a finished one on its date (it writes).
 
 use anyhow::{Context, bail};
 use joy::{config::Config, db, http, state::AppState};
@@ -13,6 +16,8 @@ enum Command {
     Serve,
     Snapshot(std::path::PathBuf),
     Errors { days: i64 },
+    Keepsakes,
+    Keepsake { date: i64, from: std::path::PathBuf },
 }
 
 fn parse_args(args: &[String]) -> anyhow::Result<Command> {
@@ -27,7 +32,12 @@ fn parse_args(args: &[String]) -> anyhow::Result<Command> {
             [flag, n] if flag == "--days" => Ok(Command::Errors { days: n.parse().context("--days needs a number")? }),
             _ => bail!("usage: joy errors [--days N]"),
         },
-        Some(other) => bail!("unknown command {other:?}; use `serve`, `snapshot <path>` or `errors [--days N]`"),
+        Some("keepsakes") if args.len() == 1 => Ok(Command::Keepsakes),
+        Some("keepsake") => match &args[1..] {
+            [id, from] => Ok(Command::Keepsake { date: id.parse().context("the date id must be a number")?, from: from.into() }),
+            _ => bail!("usage: joy keepsake <date id> <folder>"),
+        },
+        Some(other) => bail!("unknown command {other:?}; use `serve`, `snapshot <path>`, `errors [--days N]`, `keepsakes` or `keepsake <date id> <folder>`"),
     }
 }
 
@@ -96,6 +106,23 @@ async fn errors(days: i64) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// `joy keepsakes`: the kept dates a keepsake can be made for, as JSON.
+async fn keepsakes() -> anyhow::Result<()> {
+    let url = joy::cli::database_url(|k| std::env::var(k).ok())?;
+    let offset = joy::config::utc_offset_minutes(|k| std::env::var(k).ok());
+    println!("{}", serde_json::to_string(&joy::keepsake::list(&url, offset).await?)?);
+    Ok(())
+}
+
+/// `joy keepsake`: puts a finished one on its date.
+async fn keepsake(date: i64, from: &std::path::Path) -> anyhow::Result<()> {
+    let url = joy::cli::database_url(|k| std::env::var(k).ok())?;
+    let photos = std::env::var("JOY_PHOTOS_DIR").map(Into::into).unwrap_or_else(|_| joy::config::photos_beside(&url));
+    joy::keepsake::put(&url, &photos, date, from).await?;
+    println!("keepsake put on date {date}");
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::registry()
@@ -108,6 +135,8 @@ async fn main() -> anyhow::Result<()> {
         Command::Serve => serve().await,
         Command::Snapshot(path) => snapshot(&path).await,
         Command::Errors { days } => errors(days).await,
+        Command::Keepsakes => keepsakes().await,
+        Command::Keepsake { date, from } => keepsake(date, &from).await,
     }
 }
 
@@ -127,6 +156,9 @@ mod tests {
         assert!(parse(&["snapshot"]).is_err() && parse(&["snapshot", "a", "b"]).is_err() && parse(&["snapshot", "--help"]).is_err());
         assert!(matches!(parse(&["errors"]), Ok(Command::Errors { days: 7 })));
         assert!(matches!(parse(&["errors", "--days", "30"]), Ok(Command::Errors { days: 30 })));
+        assert!(matches!(parse(&["keepsakes"]), Ok(Command::Keepsakes)));
+        assert!(matches!(parse(&["keepsake", "67", "/tmp/k"]), Ok(Command::Keepsake { date: 67, .. })));
+        assert!(parse(&["keepsake", "x", "/tmp/k"]).is_err() && parse(&["keepsake", "67"]).is_err());
         assert!(parse(&["errors", "--days"]).is_err() && parse(&["errors", "--days", "x"]).is_err() && parse(&["errors", "7"]).is_err());
         assert!(parse(&["import", "--from", "old.db"]).is_err());
         assert!(parse(&["backfill"]).is_err());

@@ -7,6 +7,7 @@ mod learned;
 mod txn_link;
 pub use txn_link::*;
 pub mod date_groups;
+pub mod keepsakes;
 pub use learned::*;
 mod restore;
 pub use restore::*;

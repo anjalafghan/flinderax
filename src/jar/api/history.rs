@@ -146,6 +146,40 @@ pub struct KeptView {
     /// kept as a pair, so "change time" moves both.
     pub pair_ids: String,
     pub lines: Lines,
+    /// The 3D keepsake made for this very date, when there is one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub made: Option<Made>,
+}
+
+/// A 3D keepsake made for one kept date (`tools/keepsakes3d`), as every page that shows it needs it.
+#[derive(Debug, Clone, Serialize)]
+pub struct Made {
+    pub id: i64,
+    /// What it is, for a screen reader.
+    pub name: String,
+    /// What touching it does, and what touching it again does.
+    pub open: String,
+    pub close: String,
+    pub width: i64,
+    pub height: i64,
+    /// Frames of its moment, then frames of one whole turn.
+    pub moment: i64,
+    pub turn: i64,
+    /// Signed links: the picture at rest, and the pack of frames (fetched only when it is touched).
+    pub still: String,
+    pub pack: String,
+}
+
+/// How long a keepsake's link lasts: as long as a photo's on the year page.
+const KEEPSAKE_TTL_SECS: i64 = 7 * 24 * 3600;
+
+fn keepsake_path(id: i64, file: &str) -> String {
+    format!("/api/dates/history/{id}/keepsake/{file}")
+}
+
+pub fn made_of(k: &db::keepsakes::KeepsakeRow) -> Made {
+    let link = |ending: &str| public_link(sign_steady(&keepsake_path(k.history_id, &format!("{}.{ending}", k.file)), KEEPSAKE_TTL_SECS));
+    Made { id: k.history_id, name: k.name.clone(), open: k.open.clone(), close: k.close.clone(), width: k.width, height: k.height, moment: k.moment, turn: k.turn, still: link("webp"), pack: link("pack") }
 }
 
 #[derive(Debug, Serialize)]
@@ -318,6 +352,7 @@ fn view(ctx: &Ctx, r: &HistoryRow, who: Option<usize>, rain: bool, pair_ids: Str
         planned_label: planned,
         from_name,
         lines: lines(ctx, r.id, who, if sealed { &[] } else { memories }),
+        made: None,
     }
 }
 
@@ -398,11 +433,13 @@ pub async fn page(State(s): State<AppState>, Extension((user_id, _)): User) -> R
         pics.entry(p.history_id).or_default().push(p);
     }
     let links = db::linked_txns(db, couple, &user_id).await?;
+    let made = db::keepsakes::of_couple(db, couple).await?;
     let mut months: Vec<Month> = vec![];
     for row in &done {
         let label = row.month_label();
         let mut v = view(ctx, row, who, rain, pair_ids(row, &done, &pairs), &memories, pics.get(&row.id).map_or(&[], Vec::as_slice));
         v.linked_txns = links.iter().filter(|(id, _)| *id == row.id).map(|(_, t)| t.clone()).collect();
+        v.made = made.get(&row.id).filter(|_| !v.sealed).map(made_of);
         match months.last_mut() {
             Some(m) if m.label == label => m.items.push(v),
             _ => {
@@ -704,7 +741,11 @@ pub async fn delete(State(s): State<AppState>, j: Joy, Path(id): Path<i64>) -> R
     // A surprise still sealed for you isn't yours to throw away.
     open_row(&s.db, &j.couple, id, Some(j.who), s.utc_offset_minutes).await?;
     let pics = db::photos_of(&s.db, &j.couple, id).await?;
+    let keepsake = db::keepsakes::file_of(&s.db, &j.couple, id).await?;
     db::delete_history(&s.db, &j.couple, id).await?;
+    if let Some(file) = keepsake {
+        crate::keepsake::remove(&j.ctx.photos_dir, &file);
+    }
     for p in pics {
         for path in photos::files_of(&j.ctx.photos_dir, &p.file) {
             photos::remove_file(path).await;
@@ -916,6 +957,27 @@ pub async fn photo(State(s): State<AppState>, Path((id, photo_id)): Path<(i64, i
     Ok(([(header::CONTENT_TYPE, "image/jpeg".to_string()), (header::CACHE_CONTROL, cache)], bytes).into_response())
 }
 
+/// `GET /history/{id}/keepsake/{file}`: a picture of a date's 3D keepsake, by signed link. A new version has a new name, so
+/// the browser may keep it for as long as the link lives.
+pub async fn keepsake(State(s): State<AppState>, Path((id, file)): Path<(i64, String)>, Query(q): Query<SignedQuery>) -> Result<Response, AppError> {
+    let (Some(exp), Some(sig)) = (q.exp, q.sig.as_deref()) else {
+        return Err(forbidden("This link is missing its signature."));
+    };
+    if !verify(&keepsake_path(id, &file), exp, sig) {
+        return Err(forbidden("This link has expired or isn't valid."));
+    }
+    let (stem, kind) = match file.rsplit_once('.') {
+        Some((stem, "webp")) => (stem, "image/webp"),
+        Some((stem, "pack")) => (stem, "application/octet-stream"),
+        _ => return Err(missing()),
+    };
+    let couple = db::keepsakes::couple_of(&s.db, id, stem).await?.ok_or_else(missing)?;
+    let path = photos::date_path(&s.photos_dir.join(&couple), &file).ok_or_else(missing)?;
+    let bytes = tokio::fs::read(path).await.map_err(|_| missing())?;
+    let cache = format!("private, max-age={}, immutable", (exp - crate::jar::api::unix_now()).clamp(0, 8 * 24 * 3600));
+    Ok(([(header::CONTENT_TYPE, kind.to_string()), (header::CACHE_CONTROL, cache)], bytes).into_response())
+}
+
 // ── monthly budget ────────────────────────────────────────────────────────
 
 /// A typed rupee amount in paise: blank or zero is "none"; anything else must be a number within the
@@ -1087,7 +1149,7 @@ pub async fn clear_putbacks(State(s): State<AppState>, j: Joy) -> Result<Json<Go
 
 /// No login, but each needs the signature its link carries.
 pub fn public_router() -> Router<AppState> {
-    Router::new().route("/history/{id}/invite.ics", get(invite)).route("/history/{id}/photos/{photo_id}", get(photo))
+    Router::new().route("/history/{id}/invite.ics", get(invite)).route("/history/{id}/photos/{photo_id}", get(photo)).route("/history/{id}/keepsake/{file}", get(keepsake))
 }
 
 #[cfg(test)]

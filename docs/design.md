@@ -178,6 +178,8 @@ Show in Us, restraint in Money. All of it is the browser's own (CSS, Web Animati
 - **A sealed surprise** arrives in a midnight envelope with gold wax (`joy/envelope/Sealed.tsx`): hints under scratch-off
   foil (not in the page until the foil is off), a countdown once a day is picked, and, if the planner reveals it while the
   letter is open, it turns over there and then (the page looks every 12 s while sealed).
+- **Made keepsakes** (`keepsakes/MadeArt.tsx`) are real 3D objects shown as pictures: one still until touched, then their moment, then a finger turns
+  them. Their shadow is one gradient: no CSS filter, wooden edge or tilt on them.
 - **Keepsakes are standees**: once the one on show has played its moment, its outline is cut from wood (`keepsakes/stills.ts`
   `edgeUrl`, one small picture) and stacked behind it, and it turns. A new drawing needs nothing extra. A pointer tips the
   others. Money and reading pages stay flat.

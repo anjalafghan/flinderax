@@ -19,6 +19,7 @@ import {
   type SceneDef,
 } from "../keepsakes/Scene";
 import { GalleryWalk } from "../keepsakes/GalleryWalk";
+import { keepsakeOf } from "../keepsakes/made";
 import { sceneFor, visitsOf } from "../keepsakes/scene-find";
 import { isSeen, markSeen } from "../keepsakes/seen";
 import "../kept/kept.css";
@@ -42,7 +43,7 @@ export default function MuseumPage() {
     for (const h of [...done].sort(
       (a, b) => b.day.localeCompare(a.day) || b.id - a.id,
     )) {
-      const scene = sceneFor(h.title, visits.get(h.id));
+      const scene = keepsakeOf(h.made, h.title, visits.get(h.id));
       if (scene) display.push({ h, scene });
       else plain += 1;
     }

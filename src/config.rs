@@ -47,7 +47,7 @@ pub struct Config {
 }
 
 /// `joy-photos` beside the database file a `sqlite:` URL names (`.` when it names none).
-fn photos_beside(database_url: &str) -> PathBuf {
+pub fn photos_beside(database_url: &str) -> PathBuf {
     let file = database_url.trim_start_matches("sqlite:").trim_start_matches("//").split('?').next().unwrap_or("");
     std::path::Path::new(file).parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(std::path::Path::new(".")).join("joy-photos")
 }

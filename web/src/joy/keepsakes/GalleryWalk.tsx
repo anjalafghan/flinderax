@@ -108,7 +108,7 @@ export function GalleryWalk({ pieces, waiting, left, onClose }: { pieces: Hung[]
               <span className="gw-light" aria-hidden="true" />
               <div className="gw-piece">
                 {h.photo_url && <TuckedPrint className="gw-print" src={h.photo_url} alt={`Our photo from ${h.title}, ${h.day_label}`} />}
-                <SceneButton className="gw-obj" scene={scene} what={`${h.title}, ${h.day_label}`} playing={i === at} />
+                <SceneButton className="gw-obj" scene={scene} what={`${h.title}, ${h.day_label}`} playing={i === at} swipes />
               </div>
               <span className="gw-floor" aria-hidden="true" />
               <div className="gw-placard">
