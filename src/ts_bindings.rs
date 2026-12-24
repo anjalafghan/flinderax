@@ -286,6 +286,7 @@ types!(
     crate::http::money::cards::CardPayload,
     crate::http::money::cards::PendingPayload,
     crate::http::money::cards::CardList,
+    crate::http::money::cards::CardArt,
     crate::http::money::cards::CardListItem,
     crate::http::money::cards::CardDetail,
     crate::http::money::cards::SnapshotPayload,

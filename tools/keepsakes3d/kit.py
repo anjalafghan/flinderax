@@ -164,6 +164,50 @@ class Kit:
         o.location, o.rotation_euler, o.parent = at, [R(a) for a in rot], parent or self.spin
         return o
 
+    # ── a bank card ──
+    def card(self, front, back, edge, clear=None, width=3.2, thick=.034, at=(0, 0, 1.2), rough=.34, coat=.35):
+        """A card standing up, facing the camera: front and back are pictures (their alpha is really see-through).
+        `clear`: (left, right, top), the see-through corner in card widths and heights seen from the front: its edge is clear too."""
+        h, r = width * 54 / 85.6, width * 3.18 / 85.6
+        g = self.group('card', at)
+        pts = []
+        for cx, cz, a0 in ((width / 2 - r, h / 2 - r, 0), (-width / 2 + r, h / 2 - r, 90), (-width / 2 + r, -h / 2 + r, 180), (width / 2 - r, -h / 2 + r, 270)):
+            pts += [(cx + r * math.cos(R(a0 + i * 9)), cz + r * math.sin(R(a0 + i * 9))) for i in range(11)]
+        n = len(pts)
+        for side, picture in ((-1, front), (1, back)):
+            o = self.mesh('face', [(x, side * thick / 2, z) for x, z in pts], [tuple(range(n))], self.printed(picture, rough, coat), parent=g, soft=False)
+            uv = o.data.uv_layers.new(name='UVMap')
+            for l in o.data.loops:
+                x, z = pts[l.vertex_index]
+                uv.data[l.index].uv = (.5 - side * x / width, .5 + z / h)
+        rim = [(x, y * thick / 2, z) for y in (-1, 1) for x, z in pts]
+        faces = [(i, (i + 1) % n, (i + 1) % n + n, i + n) for i in range(n)]
+        def is_clear(i):
+            x, z = (pts[i][0] + pts[(i + 1) % n][0]) / 2 / width + .5, .5 - (pts[i][1] + pts[(i + 1) % n][1]) / 2 / h
+            return clear and clear[0] <= x <= clear[1] and z >= clear[2]
+        self.mesh('rim', rim, [f for i, f in enumerate(faces) if not is_clear(i)], edge, parent=g)
+        if clear:
+            self.mesh('clear rim', rim, [f for i, f in enumerate(faces) if is_clear(i)], self.mat('clear edge', '#8f8780', .12, coat=1, alpha=.55), parent=g)
+        self.card_size = (width, h, thick)
+        return g
+
+    def chip(self, parent, u, v, w=.41, h=.33):
+        """The gold contact plate; (u, v) is its middle, in card widths and heights from the top left of the front."""
+        W, H, T = self.card_size
+        g = self.group('chip', ((u - .5) * W, -T / 2, (.5 - v) * H), (90, 0, 0), parent)
+        gold = self.mat('chip gold', '#f0bd58', .3, .55, coat=.6, bump=.05, bump_scale=80)
+        cut = self.mat('chip cut', '#5e4212', .5, .6)
+        c = .05
+        self.plate([(sx * (w / 2 - c) + c * math.cos(R(d + i * 15)), sy * (h / 2 - c) + c * math.sin(R(d + i * 15)))
+                    for sx, sy, d in ((1, 1, 0), (-1, 1, 90), (-1, -1, 180), (1, -1, 270)) for i in range(7)], .008, gold, bevel=.002, parent=g)
+        a, b, y = w * .17, w / 2, h / 6
+        for line in ([(-a, h / 2), (-a, y * 1.5), (-a * 1.25, y), (-a * 1.25, -y), (-a, -y * 1.5), (-a, -h / 2)], [(a, h / 2), (a, y * 1.5), (a * 1.25, y), (a * 1.25, -y), (a, -y * 1.5), (a, -h / 2)],
+                     [(-b, y), (-a * 1.25, y)], [(-b, -y), (-a * 1.25, -y)], [(a * 1.25, y), (b, y)], [(a * 1.25, -y), (b, -y)]):
+            for (x0, y0), (x1, y1) in zip(line, line[1:]):
+                d = math.hypot(x1 - x0, y1 - y0)
+                self.box((d + .004, .006, .0015), cut, ((x0 + x1) / 2, (y0 + y1) / 2, .0078), (0, 0, math.degrees(math.atan2(y1 - y0, x1 - x0))), 0, g)
+        return g
+
     # ── materials ──
     def mat(self, key, colour='#888888', rough=.5, metal=0, coat=0, sss=0, sss_colour=None, trans=0, ior=1.45, emit=None, power=0,
             vary=None, scale=4.0, bump=0.0, bump_scale=30.0, stretch=(1, 1, 1), image=None, alpha=1, sheen=0):
@@ -202,6 +246,14 @@ class Kit:
             b.inputs['Strength'].default_value, b.inputs['Distance'].default_value = bump, .02
             L.new(mp.outputs[0], n.inputs['Vector']); L.new(n.outputs[0], b.inputs['Height']); L.new(b.outputs[0], I['Normal'])
         self.mats[key] = m
+        return m
+
+    def printed(self, picture, rough=.4, coat=.3):
+        """Ink on plastic: the picture's colours, clear where the picture is clear."""
+        m = self.mat('print ' + os.path.basename(picture), '#ffffff', rough, coat=coat, image=picture)
+        t = next(n for n in m.node_tree.nodes if n.type == 'TEX_IMAGE')
+        p = next(n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
+        m.node_tree.links.new(t.outputs['Alpha'], p.inputs['Alpha'])
         return m
 
     def glow(self, mat, power):

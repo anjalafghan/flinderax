@@ -20,7 +20,8 @@
 //! theirs is 400.
 
 use axum::{
-    extract::State,
+    extract::{Path, State},
+    http::header,
     response::{IntoResponse, Response},
     Extension, Json,
 };
@@ -30,6 +31,7 @@ use super::{begin_write, duplicates::{check, guard, keep_both, Anyway, Refused},
 use crate::{
     rules::money::duplicates::{Record, RecordKind},
     db::money::{
+        card_art,
         cards::{self as db, CardWrite, EmiRow, EmiWrite, PendingRow, SnapshotDeleted},
         moves::{account_is_theirs, card_is_theirs},
         open_plan,
@@ -228,7 +230,9 @@ pub async fn delete(State(state): State<AppState>, Extension((user_id, _)): User
     if !db::delete_card(&mut tx, &user_id, &p.card_id).await? {
         return Err(not_found(CARD_NOT_FOUND));
     }
+    let used = card_art::files(&mut tx).await?;
     finish_write(&state, &user_id, tx).await?;
+    crate::card_art::sweep(&crate::card_art::folder(&state.photos_dir), &used);
     Ok(Json(CardId { card_id: p.card_id, status: true }))
 }
 
@@ -245,6 +249,21 @@ pub struct CardListItem {
     pub last_4_digits: Option<String>,
     /// So the list can show the limit used without a read per card.
     pub credit_limit_paise: Option<i64>,
+    /// Its 3D pictures, when some were made.
+    pub art: Option<CardArt>,
+}
+
+/// A card's 3D pictures (`tools/keepsakes3d`): `still` is all a page loads; `pack` holds the frames of
+/// picking it up (`moment`) and of one whole turn (`turn`), fetched when it is touched.
+#[derive(Debug, Serialize, ts_rs::TS)]
+pub struct CardArt {
+    pub name: String,
+    pub width: i64,
+    pub height: i64,
+    pub moment: i64,
+    pub turn: i64,
+    pub still: String,
+    pub pack: String,
 }
 
 #[derive(Debug, Serialize, ts_rs::TS)]
@@ -257,10 +276,15 @@ pub struct CardList {
 /// `GET /api/card/get_all_cards`.
 pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<CardList>, AppError> {
     let mut conn = state.db.acquire().await?;
+    let mut art = card_art::of_user(&mut conn, &user_id).await?;
     let cards: Vec<CardListItem> = db::card_rows(&mut conn, &user_id, None, state.utc_offset_minutes)
         .await?
         .into_iter()
         .map(|c| CardListItem {
+            art: art.remove(&c.card_id).map(|a| {
+                let link = |ending: &str| format!("/api/card/art/{}/{}.{ending}", a.card_id, a.file);
+                CardArt { still: link("webp"), pack: link("pack"), name: a.name, width: a.width, height: a.height, moment: a.moment, turn: a.turn }
+            }),
             card_id: c.card_id,
             card_name: c.card_name,
             card_bank: c.card_bank,
@@ -274,6 +298,24 @@ pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) 
         .collect();
     let total_due_paise = cards.iter().map(|c| c.last_total_due_paise).fold(0i64, i64::saturating_add);
     Ok(Json(CardList { cards, total_due_paise }))
+}
+
+/// `GET /api/card/art/{card_id}/{file}`: one of a card's pictures, for its owner only. A new version has
+/// a new name, so the browser may keep it.
+pub async fn art(State(state): State<AppState>, Extension((user_id, _)): User, Path((card_id, file)): Path<(String, String)>) -> Result<Response, AppError> {
+    let missing = || not_found("No such picture");
+    let (stem, kind) = match file.rsplit_once('.') {
+        Some((stem, "webp")) => (stem, "image/webp"),
+        Some((stem, "pack")) => (stem, "application/octet-stream"),
+        _ => return Err(missing()),
+    };
+    let mut conn = state.db.acquire().await?;
+    if !card_art::is_theirs(&mut conn, &user_id, &card_id, stem).await? {
+        return Err(missing());
+    }
+    drop(conn);
+    let bytes = tokio::fs::read(crate::card_art::folder(&state.photos_dir).join(&file)).await.map_err(|_| missing())?;
+    Ok(([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, "private, max-age=31536000, immutable")], bytes).into_response())
 }
 
 /// One card for its page and edit form: colours as `[r, g, b]`.

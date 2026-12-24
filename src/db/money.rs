@@ -13,6 +13,7 @@ pub mod dated;
 pub mod duplicates;
 pub mod goals;
 pub mod groceries;
+pub mod card_art;
 pub mod card_payments;
 pub mod money_in;
 pub mod moves;

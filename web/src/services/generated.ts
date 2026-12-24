@@ -2253,11 +2253,17 @@ export type CardList = { cards: Array<CardListItem>,
  */
 total_due_paise: number, };
 
+export type CardArt = { name: string, width: number, height: number, moment: number, turn: number, still: string, pack: string, };
+
 export type CardListItem = { card_id: string, card_name: string, card_bank: string, card_primary_color: number, card_secondary_color: number, last_total_due_paise: number, last_delta_paise: number, last_4_digits: string | null, 
 /**
  * So the list can show the limit used without a read per card.
  */
-credit_limit_paise: number | null, };
+credit_limit_paise: number | null, 
+/**
+ * Its 3D pictures, when some were made.
+ */
+art: CardArt | null, };
 
 export type CardDetail = { card_id: string, card_name: string, card_bank: string, card_primary_color: [number, number, number], card_secondary_color: [number, number, number], last_4_digits: string | null, last_total_due_paise: number, last_delta_paise: number, statement_day: number | null, due_day: number | null, credit_limit_paise: number | null, pay_from_account_id: string | null, };
 

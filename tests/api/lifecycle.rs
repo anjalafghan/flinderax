@@ -56,6 +56,7 @@ async fn seed_ledger(t: &TestApp, id: &str) {
         format!("INSERT INTO moves (move_id, user_id, kind, move_key, amount_paise, mode, created_at) VALUES ('m-{id}', '{id}', 'allocation', '2026-11-01', 100, 'moved', '{AT}')"),
         format!("INSERT INTO auto_postings (user_id, source_kind, source_id, account_id, occurs_on, label, amount_paise, created_at) VALUES ('{id}', 'income', 'inc-{id}', 'acc-{id}', '2026-11-01', 'Pay', 100, '{AT}')"),
         format!("INSERT INTO card_snapshots (snapshot_id, card_id, total_due_paise, outstanding_paise, created_at) VALUES ('cs-{id}', 'card-{id}', 100, 100, '{AT}')"),
+        format!("INSERT INTO card_art (card_id, file, name, width, height, moment, turn, created_at) VALUES ('card-{id}', 'c{id}', 'A card', 1, 1, 1, 1, '{AT}')"),
         format!("INSERT INTO card_payments (txn_id, user_id, card_id, created_at) VALUES ('t-{id}', '{id}', 'card-{id}', '{AT}')"),
         format!("INSERT INTO card_emis (emi_id, card_id, label, monthly_paise, remaining_principal_paise, months_left, created_at) VALUES ('emi-{id}', 'card-{id}', 'Phone', 100, 600, 6, '{AT}')"),
         format!("INSERT INTO pending_charges (charge_id, card_id, label, amount_paise, created_at) VALUES ('pc-{id}', 'card-{id}', 'Hold', 100, '{AT}')"),
@@ -102,7 +103,7 @@ async fn export_has_every_kept_table_and_no_secrets() {
     for k in [
         "accounts", "balance_snapshots", "balance_history", "balance_figures", "balance_moves", "cards", "statement_imports", "statement_profiles", "transactions",
         "merchant_rules", "unrecognized_alerts", "audit_log", "income_sources", "commitments", "goals", "goal_contributions", "goal_skips",
-        "bill_set_asides", "moves", "auto_postings", "card_snapshots", "card_payments", "card_emis", "pending_charges", "user_settings", "reminder_feeds",
+        "bill_set_asides", "moves", "auto_postings", "card_snapshots", "card_art", "card_payments", "card_emis", "pending_charges", "user_settings", "reminder_feeds",
         "reserve_answers", "reserve_before_answers", "balance_checks", "take_backs", "date_group_skips",
     ] {
         assert!(!data[k].as_array().unwrap_or_else(|| panic!("missing {k}")).is_empty(), "{k} is empty");

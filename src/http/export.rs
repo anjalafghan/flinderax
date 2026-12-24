@@ -119,6 +119,7 @@ pub(crate) const USER_TABLES: &[(&str, &str)] = &[
     // move that brought it back, so it comes after both.
     ("take_backs", "SELECT * FROM take_backs WHERE user_id = ?"),
     ("auto_postings", "SELECT * FROM auto_postings WHERE user_id = ?"),
+    ("card_art", "SELECT a.* FROM card_art a JOIN cards c ON c.card_id = a.card_id WHERE c.user_id = ?"),
     ("card_payments", "SELECT * FROM card_payments WHERE user_id = ?"),
     ("card_snapshots", "SELECT s.* FROM card_snapshots s JOIN cards c ON c.card_id = s.card_id WHERE c.user_id = ?"),
     ("card_emis", "SELECT e.* FROM card_emis e JOIN cards c ON c.card_id = e.card_id WHERE c.user_id = ?"),

@@ -5,6 +5,7 @@
 mod balance;
 mod bank_says;
 mod bills;
+mod card_art;
 mod card_payments;
 mod card_text;
 mod cards;

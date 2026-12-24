@@ -355,6 +355,18 @@ test.describe("every feature is reachable by tapping from Today", () => {
     await form.getByRole("button", { name: "Add card" }).click();
     const row = page.getByRole("listitem").filter({ hasText: "Reach Card" });
     await expect(row).toBeVisible();
+
+    // The carousel: a second card comes to the front in one tap, and its figures with it.
+    await post(page, "/api/card/create", { card_name: "Second Card", card_bank: "Bank", card_primary_color: [20, 60, 120], card_secondary_color: [10, 20, 60], last_4_digits: null, statement_day: 5, due_day: 25 });
+    await page.reload();
+    const deck = page.getByRole("region", { name: "Your cards" });
+    const next = deck.getByRole("button", { name: "Next card" });
+    await tall(next);
+    const figures = page.getByRole("main").getByRole("listitem");
+    const first = (await figures.first().textContent())!.includes("Reach Card") ? "Second Card" : "Reach Card";
+    await (await next.isEnabled() ? next : deck.getByRole("button", { name: "Previous card" })).click();
+    await expect(figures.first()).toContainText(first);
+
     await row.getByRole("link", { name: /Reach Card/ }).click();
     await expect(page.getByRole("heading", { name: "Reach Card", level: 1 })).toBeVisible();
 

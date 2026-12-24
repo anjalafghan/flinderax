@@ -5,6 +5,7 @@ pub mod config;
 pub mod db;
 pub mod http;
 pub mod jar;
+pub mod card_art;
 pub mod keepsake;
 pub mod memory;
 pub mod rules;

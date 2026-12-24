@@ -137,6 +137,7 @@ pub fn routes(state: &AppState) -> Router {
             .route("/api/card/update", post(cards::update))
             .route("/api/card/delete", post(cards::delete))
             .route("/api/card/get_all_cards", get(cards::list))
+            .route("/api/card/art/{card_id}/{file}", get(cards::art))
             .route("/api/card/get_card", post(cards::get_card))
             .route("/api/card/history", post(cards::history))
             .route("/api/card/reset", post(cards::reset))

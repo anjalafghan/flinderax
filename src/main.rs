@@ -18,6 +18,8 @@ enum Command {
     Errors { days: i64 },
     Keepsakes,
     Keepsake { date: i64, from: std::path::PathBuf },
+    Cards,
+    CardArt { card: String, from: std::path::PathBuf },
 }
 
 fn parse_args(args: &[String]) -> anyhow::Result<Command> {
@@ -37,7 +39,12 @@ fn parse_args(args: &[String]) -> anyhow::Result<Command> {
             [id, from] => Ok(Command::Keepsake { date: id.parse().context("the date id must be a number")?, from: from.into() }),
             _ => bail!("usage: joy keepsake <date id> <folder>"),
         },
-        Some(other) => bail!("unknown command {other:?}; use `serve`, `snapshot <path>`, `errors [--days N]`, `keepsakes` or `keepsake <date id> <folder>`"),
+        Some("cards") if args.len() == 1 => Ok(Command::Cards),
+        Some("card-art") => match &args[1..] {
+            [card, from] => Ok(Command::CardArt { card: card.clone(), from: from.into() }),
+            _ => bail!("usage: joy card-art <card id> <folder>"),
+        },
+        Some(other) => bail!("unknown command {other:?}; use `serve`, `snapshot <path>`, `errors [--days N]`, `keepsakes`, `keepsake <date id> <folder>`, `cards` or `card-art <card id> <folder>`"),
     }
 }
 
@@ -123,6 +130,22 @@ async fn keepsake(date: i64, from: &std::path::Path) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// `joy cards`: the cards 3D pictures can be made for, as JSON.
+async fn cards() -> anyhow::Result<()> {
+    let url = joy::cli::database_url(|k| std::env::var(k).ok())?;
+    println!("{}", serde_json::to_string(&joy::card_art::list(&url).await?)?);
+    Ok(())
+}
+
+/// `joy card-art`: puts finished pictures on their card.
+async fn card_art(card: &str, from: &std::path::Path) -> anyhow::Result<()> {
+    let url = joy::cli::database_url(|k| std::env::var(k).ok())?;
+    let photos = std::env::var("JOY_PHOTOS_DIR").map(Into::into).unwrap_or_else(|_| joy::config::photos_beside(&url));
+    joy::card_art::put(&url, &photos, card, from).await?;
+    println!("pictures put on card {card}");
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     joy::memory::give_back_what_is_freed();
@@ -138,6 +161,8 @@ async fn main() -> anyhow::Result<()> {
         Command::Errors { days } => errors(days).await,
         Command::Keepsakes => keepsakes().await,
         Command::Keepsake { date, from } => keepsake(date, &from).await,
+        Command::Cards => cards().await,
+        Command::CardArt { card, from } => card_art(&card, &from).await,
     }
 }
 

@@ -17,14 +17,14 @@ pub const PACK_MAGIC: &[u8; 4] = b"KSP1";
 
 /// `meta.json` in the folder `pack.py` makes.
 #[derive(Deserialize)]
-struct Meta {
-    name: String,
-    open: String,
-    close: String,
-    width: i64,
-    height: i64,
-    moment: i64,
-    turn: i64,
+pub struct Meta {
+    pub name: String,
+    pub open: String,
+    pub close: String,
+    pub width: i64,
+    pub height: i64,
+    pub moment: i64,
+    pub turn: i64,
 }
 
 fn is_webp(b: &[u8]) -> bool {
@@ -57,9 +57,26 @@ pub async fn list(database_url: &str, offset_minutes: i64) -> anyhow::Result<Vec
     Ok(keepsakes::makeable(&mut db, offset_minutes).await?)
 }
 
-/// Checks the folder's three files, puts the pictures in the couple's folder and the row on the date,
-/// then removes the pictures it replaced. The row is written last, so it never names a missing file.
-pub async fn put(database_url: &str, photos_dir: &Path, history_id: i64, from: &Path) -> anyhow::Result<()> {
+/// A finished 3D object, read from the folder `pack.py` makes and checked.
+pub struct Read {
+    pub meta: Meta,
+    still: Vec<u8>,
+    pack: Vec<u8>,
+}
+
+impl Read {
+    /// Writes both pictures as `<file>.webp` and `<file>.pack`.
+    pub fn write(&self, dir: &Path, file: &str) -> std::io::Result<()> {
+        for (ending, bytes) in [("webp", &self.still), ("pack", &self.pack)] {
+            let part = dir.join(format!("{file}.{ending}.part"));
+            std::fs::write(&part, bytes)?;
+            std::fs::rename(&part, dir.join(format!("{file}.{ending}")))?;
+        }
+        Ok(())
+    }
+}
+
+pub fn read(from: &Path) -> anyhow::Result<Read> {
     let read = |f: &str| std::fs::read(from.join(f)).with_context(|| format!("reading {f}"));
     let meta: Meta = serde_json::from_slice(&read("meta.json")?).context("meta.json")?;
     let (still, pack) = (read("still.webp")?, read("frames.pack")?);
@@ -71,7 +88,13 @@ pub async fn put(database_url: &str, photos_dir: &Path, history_id: i64, from: &
     ensure!(is_webp(&still) && still.len() <= MAX_STILL, "still.webp must be a WebP of at most {MAX_STILL} bytes");
     ensure!(pack.len() <= MAX_PACK, "frames.pack is over {MAX_PACK} bytes");
     check_pack(&pack, meta.moment + meta.turn)?;
+    Ok(Read { meta, still, pack })
+}
 
+/// Checks the folder's three files, puts the pictures in the couple's folder and the row on the date,
+/// then removes the pictures it replaced. The row is written last, so it never names a missing file.
+pub async fn put(database_url: &str, photos_dir: &Path, history_id: i64, from: &Path) -> anyhow::Result<()> {
+    let made = read(from)?;
     let mut db = crate::cli::open_existing(database_url).await?;
     let Some(couple) = keepsakes::couple_to_make_for(&mut db, history_id).await? else {
         bail!("no kept date {history_id} a keepsake can be put on");
@@ -79,11 +102,8 @@ pub async fn put(database_url: &str, photos_dir: &Path, history_id: i64, from: &
     let dir = photos_dir.join(&couple);
     std::fs::create_dir_all(&dir)?;
     let file = format!("k{history_id}-{:016x}", rand::random::<u64>());
-    for (ending, bytes) in [("webp", &still), ("pack", &pack)] {
-        let (to, part) = (dir.join(format!("{file}.{ending}")), dir.join(format!("{file}.{ending}.part")));
-        std::fs::write(&part, bytes)?;
-        std::fs::rename(&part, &to)?;
-    }
+    made.write(&dir, &file)?;
+    let meta = made.meta;
     let row = KeepsakeRow { history_id, file: file.clone(), name: meta.name, open: meta.open, close: meta.close, width: meta.width, height: meta.height, moment: meta.moment, turn: meta.turn };
     let old = match keepsakes::put(&mut db, &row).await {
         Ok(old) => old,

@@ -9,12 +9,13 @@ import { formatPaiseFixed } from "@/utils/money";
 import { usePlan } from "@/money/api";
 import { inr, shortDate } from "@/money/format";
 import { delta, useCards } from "@/money/cards/api";
+import { CardCarousel } from "@/money/cards/carousel/CardCarousel";
 import { CardForm } from "@/money/cards/CardForm";
 import { LimitUsed } from "@/money/cards/LimitUsed";
 
 function CardRow({ card, bill }: { card: CardListItem; bill?: CardOut }) {
   return (
-    <Panel as="li" className="surface-enter flex flex-col gap-3" style={{ viewTransitionName: `card-${card.card_id}` }}>
+    <Panel as="li" className="flex flex-col gap-3" style={{ viewTransitionName: `card-${card.card_id}` }}>
       <Link to={`/money/cards/${card.card_id}`} viewTransition className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-1 text-foreground no-underline hover:underline">
         <span className="text-card-title">{card.card_name}</span>
         <span className="text-body-sm text-muted-foreground">
@@ -38,15 +39,19 @@ function CardRow({ card, bill }: { card: CardListItem; bill?: CardOut }) {
   );
 }
 
-/** Cards: the bill to pay first on top, each card with what it owes (its latest outstanding less the payments since), its change and its limit used. */
+/** Cards: the cards themselves in a carousel, the bill to pay first in front; under it the front card's figures, then the others'. Each card with what it owes (its latest outstanding less the payments since), its change and its limit used. */
 export default function CardsPage() {
   const cards = useCards();
   const list = cards.data?.cards ?? [];
   const [adding, setAdding] = useState(false);
   const { data: plan } = usePlan();
   const bills = new Map(plan?.cards?.map((c) => [c.card_id, c]));
-  const due = (id: string) => (bills.get(id)?.due_now_paise ? (bills.get(id)?.due_date ?? "~") : "~");
+  // No bill sorts after every date.
+  const due = (id: string) => (bills.get(id)?.due_now_paise ? (bills.get(id)?.due_date ?? "9999") : "9999");
   const ordered = [...list].sort((a, b) => due(a.card_id).localeCompare(due(b.card_id)));
+  const [picked, setPicked] = useState<string | null>(null);
+  const front = Math.max(0, ordered.findIndex((c) => c.card_id === picked));
+  const rows = [...ordered.slice(front, front + 1), ...ordered.filter((_, i) => i !== front)];
   return (
     <main id="main" tabIndex={-1} className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 px-4 py-6 md:px-8 md:py-8">
       <header className="flex flex-col gap-1">
@@ -68,9 +73,10 @@ export default function CardsPage() {
           <p className="m-0 text-body-md text-muted-foreground">No cards yet.</p>
         </Panel>
       )}
+      {list.length > 0 && <CardCarousel key={ordered.map((c) => c.card_id).join()} cards={ordered} front={front} onFront={(i) => setPicked(ordered[i]!.card_id)} />}
       {list.length > 0 && (
         <ul className="m-0 grid list-none gap-3 p-0 md:grid-cols-2">
-          {ordered.map((c) => (
+          {rows.map((c) => (
             <CardRow key={c.card_id} card={c} bill={bills.get(c.card_id)} />
           ))}
         </ul>

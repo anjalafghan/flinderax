@@ -171,6 +171,9 @@ Show in Us, restraint in Money. All of it is the browser's own (CSS, Web Animati
 - **Money shows what changed, never delays it.** `RollingMoney` holds the real figure as text from the first frame; the
   digits that differ drop in and the difference lifts off. `useFrom` moves a bar from where it was when last on screen.
   With nothing remembered there is no motion. Remembered figures live in memory only and go with the login (`forgetSeen`).
+- **The cards are the real ones** (`money/cards/carousel`, ruling `2026-12-24-card-carousel.md`): a carousel of finished 3D pictures heads
+  the Cards page. It follows the finger and springs to a card; the front card's figures are under it from the first frame. Tap it to pick
+  it up, drag to turn it; it rests on its front or its back. A streak of light crosses a card only as it swings.
 - **Connected pages.** `AppRouter` gives `<Link viewTransition>` the browser's View Transitions: sideways between tabs, in and
   out of a page. The same `viewTransitionName` on a row and on its page makes one grow into the other; it must be unique on a page.
 - **Keepsakes play their own moment** where the show calls for it: once over the stamp (`joy/jar/Prize.tsx`, never for a
