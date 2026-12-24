@@ -23,7 +23,7 @@ A private life-planning app for one household: money (Flinderax) plus the date j
 
 ## Design
 
-The look is the approved 7 Dec mockups ("Technical Grotesque"), written down in `docs/design.md`: monochrome bordered bento cards, the current place as an inverted pill, outlined pill buttons, Red Hat Display headings, Instrument Sans body, IBM Plex Sans figures, Geist Mono amounts, colour only in data; the Date Jar adds Chewy, Sniglet and blush. Tokens and the type scale live in `web/src/index.css`; use the Tailwind names, never hex. Motion is plain CSS (180ms state changes, `.surface-enter` for things that appear); there is no animation library, so no Magic UI and no `motion`. Behaviour comes from the shadcn/ui primitives in `web/src/components/ui`. Fonts are self-hosted (the CSP allows no font or image host). Read the design doc before restyling a page.
+The look is the approved 7 Dec mockups ("Technical Grotesque"), written down in `docs/design.md`: monochrome bordered bento cards, the current place as an inverted pill, outlined pill buttons, Outfit headings and amounts (equal-width digits; Poppins draws its ₹), Poppins body, Josefin Sans small labels, colour only in data; the Date Jar adds Chewy, Fredoka and blush. Tokens and the type scale live in `web/src/index.css`; use the Tailwind names, never hex. Motion is plain CSS (180ms state changes, `.surface-enter` for things that appear); there is no animation library, so no Magic UI and no `motion`. Behaviour comes from the shadcn/ui primitives in `web/src/components/ui`. Fonts are self-hosted (the CSP allows no font or image host). Read the design doc before restyling a page.
 
 ## Rules that must keep holding
 

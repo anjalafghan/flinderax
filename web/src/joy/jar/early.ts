@@ -50,7 +50,7 @@ export const onJarPage = (): boolean =>
   typeof location !== "undefined" && /^\/joy\/?$/.test(location.pathname) && location.hash !== "#middle";
 
 /** The fonts the jar draws its first words in, fetched while the code and data load. */
-const JAR_FONTS = ["/joy-fonts/chewy-latin-400-normal.woff2", "/joy-fonts/sniglet-latin-800-normal.woff2", "/joy-fonts/sniglet-latin-400-normal.woff2"];
+export const JAR_FONTS = ["/joy-fonts/chewy-latin-400-normal.woff2", "/joy-fonts/fredoka-latin.woff2"];
 
 export function preloadJarFonts(): void {
   if (typeof document === "undefined") return;

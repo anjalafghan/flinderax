@@ -119,7 +119,7 @@ export default function TransactionsPage() {
             <Input
               type="search"
               aria-label="Search payee or amount"
-              placeholder="Search payee or amount"
+              placeholder="Payee or amount"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               className="min-w-0 flex-1 sm:max-w-sm"

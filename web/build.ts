@@ -78,12 +78,12 @@ function joyFontsPlugin(): BunPlugin {
   };
 }
 
-/** Any shell font a stylesheet points at by /fonts/... is served as a file, not base64-inlined into the shell css. The app itself uses the system font. */
+/** Any shell font a stylesheet points at by /fonts/... or /joy-fonts/... is served as a file, not base64-inlined into the shell css. */
 function shellFontsPlugin(): BunPlugin {
   return {
     name: "shell-fonts",
     setup(build) {
-      build.onResolve({ filter: /^\/fonts\// }, ({ path: p }) => ({
+      build.onResolve({ filter: /^\/(joy-)?fonts\// }, ({ path: p }) => ({
         path: p,
         external: true,
       }));

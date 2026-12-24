@@ -6,7 +6,7 @@ look like those mockups. When a page and this document disagree with the mockups
 
 A monochrome-first product. Crisp near-black and near-white surfaces, hairline borders, greyscale photos,
 and a few surgical accent colours that only ever mark data. The Date Jar is the one playful place: it keeps
-the same shell and adds Chewy, Sniglet and blush.
+the same shell and adds Chewy, Fredoka and blush.
 
 ## Principles
 
@@ -19,10 +19,10 @@ the same shell and adds Chewy, Sniglet and blush.
   pill in the opposite of the canvas (white on dark, black on light).
 - **Buttons are outlined pills.** A card-coloured pill with a 1px border in the text colour. The only filled
   buttons are the inverted primary (rare) and the Date Jar's blush "Draw a slip".
-- **Numbers are typeset.** Big figures in IBM Plex Sans (`font-metric`), amounts in rows and headline money in
-  Geist Mono (`font-mono`), always tabular. Money is rupees from integer paise (`formatINR`, `formatWholeINR`,
+- **Numbers are typeset.** Every figure and amount is Outfit with equal-width digits (`font-metric`, and `font-mono` in rows).
+  Outfit has no ₹, so Poppins draws it. Never Josefin, Poppins, Chewy or Fredoka digits in a column. Money is rupees from integer paise (`formatINR`, `formatWholeINR`,
   `formatCompactINR` for chart scales and phones).
-- **Eyebrows are small and uppercase.** "NET WORTH", "PERIOD SPENT · 15%": 12px semibold, tracked, uppercase,
+- **Eyebrows are small and uppercase.** "NET WORTH", "PERIOD SPENT · 15%": 13px semibold, tracked, uppercase,
   often led by a 6px status dot.
 - **Calm voice.** Direct, actionable, a quiet daily briefing. Verb-led buttons ("Log Spending", "Draw a slip").
 
@@ -62,19 +62,20 @@ The scale is a set of Tailwind utilities (`text-<name>` carries size, line heigh
 
 | Utility | Family | Size / line / weight | Use |
 |---|---|---|---|
-| `text-hero-title` | Red Hat Display | 32/38 700, -0.5 | hero figures, Money's headline |
-| `text-page-title` | Red Hat Display | 22/28 600, -0.3 | top bar place name |
-| `text-section-title` | Red Hat Display | 18/24 600, -0.2 | card titles, greetings |
-| `text-card-title` | Red Hat Display | 16/22 600, -0.1 | small card titles |
-| `text-body-md` | Instrument Sans | 14/20 400 | body |
-| `text-body-sm` | Instrument Sans | 12/16 400 | captions, secondary lines |
-| `text-label-md` | Instrument Sans | 13/18 600 | nav, row names, buttons |
-| `text-label-sm` | Instrument Sans | 12/16 600 | eyebrows, chips, small buttons |
-| `text-metric-xl` + `font-metric` | IBM Plex Sans | 26/32 700 | KPI figures |
-| `text-metric-md` + `font-mono` | Geist Mono | 15/20 600 | amounts in rows |
-| `font-chewy`, `font-sniglet` | Chewy, Sniglet | — | Date Jar only |
+| `text-hero-title` | Outfit | 32/38 700, -0.5 | hero figures, Money's headline |
+| `text-page-title` | Outfit | 22/28 600, -0.3 | top bar place name |
+| `text-section-title` | Outfit | 18/24 600, -0.2 | card titles, greetings |
+| `text-card-title` | Outfit | 16/22 600, -0.1 | small card titles |
+| `text-body-md` | Poppins | 14/20 400 | body |
+| `text-body-sm` | Poppins | 12/16 400 | captions, secondary lines |
+| `text-label-md` | Poppins | 13/18 600 | nav, row names, buttons |
+| `text-label-sm` | Josefin Sans | 13/16 600 | eyebrows, chips, dates (a button is Poppins) |
+| `text-metric-xl` + `font-metric` | Outfit | 26/32 700 | KPI figures |
+| `text-metric-md` + `font-mono` | Outfit | 15/20 600 | amounts in rows |
+| `font-chewy`, `font-fredoka` | Chewy, Fredoka | — | Date Jar only |
 
-All fonts are self-hosted (`web/src/fonts`, `web/src/joy/fonts`); the CSP allows no font host.
+Keys, tokens and code use `font-code`, the device's own monospace. Josefin Sans is never smaller than 13px and never sets a sentence.
+All fonts are self-hosted (`web/src/fonts`, `web/src/joy/fonts`); the CSP allows no font host. `scripts/fonts.ts` trims and packs them.
 
 ## Shape, spacing, motion
 

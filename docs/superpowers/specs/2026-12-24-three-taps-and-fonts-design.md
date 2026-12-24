@@ -1,6 +1,6 @@
 # New fonts, and everything within 3 taps (design, 24 Dec 2026)
 
-Status: waiting for the owner's approval.
+Status: approved by the owner, 24 Dec 2026.
 
 "Owner" marks what the owner asked for or picked. "My call" marks what was filled in, with the reason.
 
@@ -59,7 +59,7 @@ Counting starts on any signed-in page with no sheet open.
 | Keys, tokens and code | the device's own monospace | the token and key shown once, the connector's header line |
 
 - **Why amounts are not Josefin (my call).** Measured in the browser: in Josefin and Poppins a "1" is about half as wide as a "0", and neither offers equal-width digits. Outfit does.
-- **₹.** Outfit appears to have no ₹: it measured the same as the fallback font. The amount font list is therefore Outfit, then Poppins, whose ₹ is real. Check the glyph tables of the files before relying on this. Amounts in Us use the same pair, never Chewy.
+- **₹.** Checked in the font files: Outfit, Chewy and Fredoka have no ₹; Poppins does. The amount font list is therefore Outfit, then Poppins. Amounts in Us use the same pair, never Chewy.
 - **Josefin runs small and sits high (my call).** Use it at 13px or more, and correct its vertical position in the `@font-face` metrics so labels sit centred in pills. Sentences never use it.
 - **Files.** Self-hosted, as the content policy requires. Subsets must keep ₹, −, ·, →, •, … and curly quotes. The fonts come from the Google Fonts repository under the Open Font License; keep each licence text beside its files.
 - **How.** Change the font tokens and the type scale, not each page. Then fix the places that name a font directly. `font-mono` is used both for amounts and for real code, so code gets its own utility first.

@@ -34,7 +34,7 @@ export function SubTabs() {
               aria-current={lit ? "page" : undefined}
               className={cn(
                 "inline-flex min-h-11 min-w-11 shrink-0 justify-center items-center whitespace-nowrap rounded-pill border px-3.5 py-1.5 text-label-sm no-underline transition-colors duration-180 ease-state",
-                jar && "font-sniglet",
+                jar && "font-fredoka",
                 lit
                   ? "border-primary bg-primary text-primary-foreground"
                   : "border-separator bg-card text-muted-foreground hover:text-foreground",

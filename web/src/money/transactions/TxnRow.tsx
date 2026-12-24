@@ -85,7 +85,7 @@ export function TxnRow({ t, tick }: { t: Txn; tick?: { on: boolean; toggle: () =
         >
           <span
             className={cn(
-              "inline-flex max-w-28 items-center gap-1 rounded-pill border px-2.5 py-1 text-label-sm transition-colors duration-180 ease-state group-hover:bg-raised sm:max-w-44",
+              "inline-flex max-w-32 items-center gap-1 rounded-pill border px-2.5 py-1 text-label-sm transition-colors duration-180 ease-state group-hover:bg-raised sm:max-w-44",
               category === "uncategorized" ? "border-accent-amber text-foreground" : "border-separator text-foreground",
               open && "border-foreground",
             )}

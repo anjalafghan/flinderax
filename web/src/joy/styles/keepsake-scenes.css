@@ -683,6 +683,6 @@
 .joy .ksc-made.ksc-btn.open:not(.is-swiped):active { cursor: grabbing; }
 .joy .ksm.is-busy::after { content: ""; position: absolute; left: 50%; bottom: 4%; width: 26px; height: 26px; margin-left: -13px; border-radius: 50%; border: 3px solid rgb(0 0 0 / 0.14); border-top-color: #e5637a; animation: ksm-wait 0.9s linear infinite; }
 @keyframes ksm-wait { to { rotate: 1turn; } }
-.joy .ksm-hint { position: absolute; left: 50%; bottom: 0; translate: -50% 40%; padding: 5px 12px; border-radius: 999px; background: #2b2320; color: #fff8ec; font: 600 13px/1.2 Figtree, "Instrument Sans", sans-serif; white-space: nowrap; pointer-events: none; animation: ksc-new-in 0.5s cubic-bezier(0.3, 1.5, 0.5, 1) both; }
+.joy .ksm-hint { position: absolute; left: 50%; bottom: 0; translate: -50% 40%; padding: 5px 12px; border-radius: 999px; background: #2b2320; color: #fff8ec; font: 600 13px/1.2 var(--font-ui); white-space: nowrap; pointer-events: none; animation: ksc-new-in 0.5s cubic-bezier(0.3, 1.5, 0.5, 1) both; }
 /* A date with no photo shows its keepsake on its folded row in Kept. */
 .joy .k-row-p.k-row-made { object-fit: contain; background: none; border-color: transparent; }

@@ -8,9 +8,9 @@ import { SubTabs } from "@/layout/SubTabs";
 import { preloadDates } from "@/joy/preload";
 import { PLACES, placeFor, placeLabel, subTabFor, subTabsFor, todayLabel } from "@/layout/places";
 
-/** Dates' own faces, for the jar's chrome: Chewy for its titles, Sniglet for its labels. */
+/** Dates' own faces, for the jar's chrome: Chewy for its titles, Fredoka for its labels. */
 const HAND = "font-chewy";
-const SNIGLET = "font-sniglet";
+const FREDOKA = "font-fredoka";
 
 /** A sidebar row: an icon, a label, and the inverted pill when it is the current place. */
 function RailLink({
@@ -64,7 +64,7 @@ function CoupleFoot({ jar }: { jar: JarHead | null }) {
         <Heart className="h-[18px] w-[18px]" strokeWidth={1.9} />
       </span>
       <span className="flex min-w-0 flex-col">
-        <span className={cn("truncate text-label-md", jar && SNIGLET)}>{jar ? jar.couple : "Both of you"}</span>
+        <span className={cn("truncate text-label-md", jar && FREDOKA)}>{jar ? jar.couple : "Both of you"}</span>
         <span className="truncate text-body-sm text-muted-foreground">{jar?.turn ?? todayLabel(false)}</span>
       </span>
     </div>
@@ -109,7 +109,7 @@ function Sidebar() {
                   on={open && !onSub}
                   icon={p.icon}
                   iconClass={us && jarPlace ? "fill-current text-accent-red" : undefined}
-                  labelClass={us && jarPlace ? `${SNIGLET} text-foreground` : undefined}
+                  labelClass={us && jarPlace ? `${FREDOKA} text-foreground` : undefined}
                 >
                   {p.label}
                 </RailLink>
@@ -122,7 +122,7 @@ function Sidebar() {
                         on={onSub === t}
                         nested
                         count={t.to === "/joy" && jar ? jar.slips : undefined}
-                        labelClass={jarPlace && onSub === t ? SNIGLET : undefined}
+                        labelClass={jarPlace && onSub === t ? FREDOKA : undefined}
                       >
                         {t.label}
                       </RailLink>
@@ -145,7 +145,7 @@ function JarBar({ jar }: { jar: JarHead }) {
     <header className="sticky top-0 z-30 hidden h-16 items-center justify-between gap-4 border-b border-separator bg-canvas px-8 lg:flex">
       <div className="flex min-w-0 items-center gap-3">
         <p className={cn("m-0 truncate text-page-title tracking-wide text-foreground", HAND)}>{jar.couple}: the date jar</p>
-        <span className={cn("shrink-0 rounded-pill border border-separator bg-card px-2.5 py-0.5 text-label-sm text-blush", SNIGLET)}>
+        <span className={cn("shrink-0 rounded-pill border border-separator bg-card px-2.5 py-0.5 text-label-sm text-blush", FREDOKA)}>
           tonight
         </span>
       </div>
@@ -154,7 +154,7 @@ function JarBar({ jar }: { jar: JarHead }) {
           to="/joy/middle"
           className={cn(
             "rounded-pill border border-separator bg-card px-4 py-2 text-label-sm text-foreground no-underline transition-colors duration-180 ease-state hover:border-foreground",
-            SNIGLET,
+            FREDOKA,
           )}
         >
           Can't agree? Check in separately
@@ -163,7 +163,7 @@ function JarBar({ jar }: { jar: JarHead }) {
           to="/joy/slips/new"
           className={cn(
             "inline-flex items-center gap-2 rounded-pill border border-foreground bg-card px-4 py-2 text-label-sm text-foreground no-underline transition-colors duration-180 ease-state hover:bg-raised",
-            SNIGLET,
+            FREDOKA,
           )}
         >
           <Plus className="h-4 w-4 text-accent-red" strokeWidth={2.4} aria-hidden />

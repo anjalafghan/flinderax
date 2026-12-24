@@ -2,10 +2,8 @@
 /* joy — shared foundation: fonts, tokens, reset, nav, buttons.
    Page-specific styles live in their own files. See DESIGN.md. */
 
-/* Dates' own faces (docs/design.md): Chewy for the jar and headings, Sniglet for slips and buttons. */
+/* Dates' own faces (docs/design.md): Chewy for the jar and headings, Fredoka for slips and buttons. */
 @font-face { font-family: "Chewy"; font-style: normal; font-weight: 400; font-display: swap; src: url("../fonts/chewy-latin-400-normal.woff2") format("woff2"); }
-@font-face { font-family: "Sniglet"; font-style: normal; font-weight: 400; font-display: swap; src: url("../fonts/sniglet-latin-400-normal.woff2") format("woff2"); }
-@font-face { font-family: "Sniglet"; font-style: normal; font-weight: 800; font-display: swap; src: url("../fonts/sniglet-latin-800-normal.woff2") format("woff2"); }
 
 .joy {
   & {
@@ -32,10 +30,10 @@
     --tint-travel: color-mix(in srgb, #cbdcec 70%, hsl(var(--background)));
     --shadow-slip: none;
 
-    /* Dates is the one playful place: Chewy for display, Sniglet for the hand, the app's body face for UI. */
-    --font-display: "Chewy", "Sniglet", system-ui, sans-serif;
-    --font-ui: "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
-    --font-hand: "Sniglet", "Instrument Sans", system-ui, sans-serif;
+    /* Dates is the one playful place: Chewy for display, Fredoka for the hand, the app's body face for UI. */
+    --font-display: "Chewy", "Fredoka", system-ui, sans-serif;
+    --font-ui: "Poppins", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
+    --font-hand: "Fredoka", "Poppins", system-ui, sans-serif;
 
     --step--1: .875rem;
     --step-0: 1rem;

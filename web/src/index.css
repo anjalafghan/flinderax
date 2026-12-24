@@ -8,51 +8,56 @@
  * - monochrome surfaces: a near-black (or near-white) canvas, bordered cards, hairlines;
  * - the current place is an inverted pill; buttons are outlined pills;
  * - colour only in data: red, blue, emerald, amber (blush belongs to Dates);
- * - Red Hat Display for headings, Instrument Sans for text, IBM Plex Sans for big figures,
- *   Geist Mono for amounts in rows. All self-hosted: the CSP allows no font host.
+ * - Outfit for headings and every amount (equal-width digits; it has no ₹, so Poppins draws it),
+ *   Poppins for text and buttons, Josefin Sans for small labels. All self-hosted: the CSP allows no font host.
  */
 
 @font-face {
-  font-family: "Red Hat Display";
-  font-style: normal;
-  font-weight: 300 900;
-  font-display: swap;
-  src: url("/fonts/RedHatDisplay.woff2") format("woff2");
-}
-@font-face {
-  font-family: "Instrument Sans";
-  font-style: normal;
-  font-weight: 400 700;
-  font-display: swap;
-  src: url("/fonts/InstrumentSans.woff2") format("woff2");
-}
-@font-face {
-  font-family: "Geist Mono";
+  font-family: "Outfit";
   font-style: normal;
   font-weight: 100 900;
   font-display: swap;
-  src: url("/fonts/GeistMono.woff2") format("woff2");
+  src: url("/fonts/Outfit.woff2") format("woff2");
 }
 @font-face {
-  font-family: "IBM Plex Sans";
+  font-family: "Poppins";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/Poppins-400.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Poppins";
   font-style: normal;
   font-weight: 500;
   font-display: swap;
-  src: url("/fonts/IBMPlexSans-500.woff2") format("woff2");
+  src: url("/fonts/Poppins-500.woff2") format("woff2");
 }
 @font-face {
-  font-family: "IBM Plex Sans";
+  font-family: "Poppins";
   font-style: normal;
   font-weight: 600;
   font-display: swap;
-  src: url("/fonts/IBMPlexSans-600.woff2") format("woff2");
+  src: url("/fonts/Poppins-600.woff2") format("woff2");
 }
+/* Josefin sits high in its own line; these put its capitals in the middle of it, so a label is level in a pill. */
 @font-face {
-  font-family: "IBM Plex Sans";
+  font-family: "Josefin Sans";
   font-style: normal;
-  font-weight: 700;
+  font-weight: 100 700;
   font-display: swap;
-  src: url("/fonts/IBMPlexSans-700.woff2") format("woff2");
+  ascent-override: 95%;
+  descent-override: 25%;
+  line-gap-override: 0%;
+  src: url("/fonts/JosefinSans.woff2") format("woff2");
+}
+/* Us is set in it, and so are its tabs over the People page, which loads no Dates styles. */
+@font-face {
+  font-family: "Fredoka";
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url("/joy-fonts/fredoka-latin.woff2") format("woff2");
 }
 
 @theme {
@@ -82,7 +87,7 @@
   --text-label-md--line-height: 18px;
   --text-label-md--letter-spacing: 0.1px;
   --text-label-md--font-weight: 600;
-  --text-label-sm: 12px;
+  --text-label-sm: 13px;
   --text-label-sm--line-height: 16px;
   --text-label-sm--letter-spacing: 0.15px;
   --text-label-sm--font-weight: 600;
@@ -170,14 +175,17 @@
   --color-teal: hsl(var(--c-teal));
   --color-berry: hsl(var(--c-berry));
 
-  --font-display: "Red Hat Display", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-sans: "Instrument Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-metric: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Outfit", "Poppins", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-sans: "Poppins", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-label: "Josefin Sans", "Poppins", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-metric: "Outfit", "Poppins", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-rounded: var(--font-metric);
-  --font-mono: "Geist Mono", ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
+  /* Amounts in rows. Named mono because their digits line up; keys and tokens use font-code. */
+  --font-mono: var(--font-metric);
+  --font-code: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
   /* The Date Jar's two hands (self-hosted in joy/fonts). */
   --font-chewy: "Chewy", "Comic Sans MS", ui-rounded, cursive;
-  --font-sniglet: "Sniglet", ui-rounded, system-ui, sans-serif;
+  --font-fredoka: "Fredoka", "Poppins", ui-rounded, system-ui, sans-serif;
 
   --color-canvas: hsl(var(--canvas));
   --color-raised: hsl(var(--raised));
@@ -376,6 +384,20 @@
     @apply max-w-[44rem];
   }
 
+  /* Small labels are Josefin Sans; a font utility on the same element still wins. */
+  .text-label-sm,
+  .eyebrow,
+  .section-label,
+  .chip-label {
+    font-family: var(--font-label);
+  }
+  /* A field inside a small label keeps the text face. */
+  input,
+  select,
+  textarea {
+    font-family: var(--font-sans);
+  }
+
   .font-display {
     font-family: var(--font-display);
     font-style: normal;
@@ -404,7 +426,7 @@
   @media (min-width: 1024px) {
     .joy-wordmark { height: 36px; }
   }
-  /* Big figures: IBM Plex Sans, tabular. */
+  /* Big figures: Outfit, tabular. */
   .font-serif-num,
   .font-rounded,
   .font-metric {
@@ -451,7 +473,7 @@
   /* Eyebrows over a figure: small, semibold, tracked, uppercase. */
   .eyebrow,
   .section-label {
-    @apply text-[12px] font-semibold uppercase leading-4 tracking-[0.06em] text-muted-foreground;
+    @apply text-[13px] font-semibold uppercase leading-4 tracking-[0.06em] text-muted-foreground;
   }
   .num {
     font-variant-numeric: tabular-nums;
@@ -508,7 +530,7 @@
 
   /* A pill label: card surface, hairline, small semibold text, optional leading dot. */
   .chip-label {
-    @apply inline-flex items-center gap-1.5 rounded-full border border-separator bg-card px-3 py-1 text-[12px] font-semibold leading-4 text-foreground;
+    @apply inline-flex items-center gap-1.5 rounded-full border border-separator bg-card px-3 py-1 text-[13px] font-semibold leading-4 text-foreground;
   }
   .dot {
     @apply inline-block h-1.5 w-1.5 shrink-0 rounded-full;

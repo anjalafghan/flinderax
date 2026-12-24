@@ -54,7 +54,7 @@ export function Connector() {
         <div className="flex flex-col gap-1">
           <p className="m-0 text-body-md text-foreground">Connector address: {location.origin}/mcp</p>
           <p className="m-0 text-body-sm text-muted-foreground">
-            Add it in Claude with the header <code className="font-mono">Authorization: Bearer &lt;your token&gt;</code>.
+            Add it in Claude with the header <code className="font-code">Authorization: Bearer &lt;your token&gt;</code>.
           </p>
         </div>
 
