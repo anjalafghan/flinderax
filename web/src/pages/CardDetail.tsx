@@ -10,6 +10,7 @@ import { cn } from "@/utils/cn";
 import { formatPaiseFixed } from "@/utils/money";
 import { CardForm } from "@/money/cards/CardForm";
 import { Emis } from "@/money/cards/Emis";
+import { Payments } from "@/money/cards/Payments";
 import { Pending } from "@/money/cards/Pending";
 import { History } from "@/money/cards/History";
 import { SnapshotForm } from "@/money/cards/SnapshotForm";
@@ -17,7 +18,7 @@ import { readWhen, useBreakdown, useCard, useDeleteCard, useHistory } from "@/mo
 import { LimitUsed } from "@/money/cards/LimitUsed";
 
 /**
- * One card: what it owes (its latest outstanding), the statement due and what is not yet billed as
+ * One card: what it owes (its latest outstanding less the payments since), the statement due and what is not yet billed as
  * the plan has them, when its figure was read; then today's figures and the history.
  */
 export default function CardDetailPage() {
@@ -79,6 +80,7 @@ export default function CardDetailPage() {
               </div>
             </>
           )}
+          {b && <Payments payments={b.payments ?? []} />}
           {history.data && <SnapshotForm cardId={id} isFirst={history.data.histories.length === 0} />}
           {b && <Emis cardId={id} emis={b.emis ?? []} />}
           {b && <Pending cardId={id} charges={b.pending_charges ?? []} stalePaise={b.stale_pending_paise ?? 0} />}

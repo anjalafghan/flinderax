@@ -242,6 +242,12 @@ types!(
     crate::rules::money::money_in::MoneyInOut,
     crate::rules::money::money_in::MoneyInAnswer,
     crate::http::money::money_in::MoneyInBody,
+    // "Which card was this for?": the plan's `card_payments` and its answer
+    crate::rules::money::card_payment::CardChoice,
+    crate::rules::money::card_payment::CardPaymentOut,
+    crate::http::money::card_payments::CardPaymentBody,
+    crate::http::money::card_payments::CardPaymentRef,
+    crate::db::money::cards::TakenOff,
     crate::rules::money::input::Groceries,
     crate::http::money::groceries::GroceryChoice,
     crate::http::money::rollover::RolloverOffer,

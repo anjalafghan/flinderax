@@ -12,7 +12,7 @@
 //!   so the history here is the snapshots themselves: an entry's id is its snapshot's, reset forgets
 //!   every snapshot (as the old reset did), and deleting an entry deletes that snapshot (never the
 //!   only one, the starting one or this period's base, S2-R34). `last_total_due_paise` /
-//!   `last_delta_paise` are the latest snapshot's outstanding, not the plan's card money.
+//!   `last_delta_paise` are the latest snapshot's outstanding less the payments since it, not the plan's card money.
 //!
 //! Every write runs in one `BEGIN IMMEDIATE` transaction that ends with a settle (so the S2-R25
 //! ratchet runs when card money changes), and honours `Idempotency-Key` (the auth layer's). Values
@@ -257,7 +257,7 @@ pub struct CardList {
 /// `GET /api/card/get_all_cards`.
 pub async fn list(State(state): State<AppState>, Extension((user_id, _)): User) -> Result<Json<CardList>, AppError> {
     let mut conn = state.db.acquire().await?;
-    let cards: Vec<CardListItem> = db::card_rows(&mut conn, &user_id, None)
+    let cards: Vec<CardListItem> = db::card_rows(&mut conn, &user_id, None, state.utc_offset_minutes)
         .await?
         .into_iter()
         .map(|c| CardListItem {
@@ -298,7 +298,7 @@ pub struct CardDetail {
 /// `POST /api/card/get_card`.
 pub async fn get_card(State(state): State<AppState>, Extension((user_id, _)): User, Json(p): Json<CardRef>) -> Result<Json<CardDetail>, AppError> {
     let mut conn = state.db.acquire().await?;
-    let c = db::card_rows(&mut conn, &user_id, Some(&p.card_id)).await?.into_iter().next().ok_or_else(|| not_found("Card not found or you don't have permission to view it"))?;
+    let c = db::card_rows(&mut conn, &user_id, Some(&p.card_id), state.utc_offset_minutes).await?.into_iter().next().ok_or_else(|| not_found("Card not found or you don't have permission to view it"))?;
     Ok(Json(CardDetail {
         card_id: c.card_id,
         card_name: c.card_name,
@@ -417,6 +417,8 @@ pub struct CardBreakdownOut {
     pub pending_charges: Vec<PendingRow>,
     /// The stale pending charges, which the estimate leaves out.
     pub stale_pending_paise: i64,
+    /// Payments since the figures were read, already off what is owed.
+    pub payments: Vec<db::TakenOff>,
 }
 
 /// `POST /api/card/breakdown`: the plan's card (`plan_for`, so the figures are the summary's).
@@ -427,6 +429,7 @@ pub async fn breakdown(State(state): State<AppState>, Extension((user_id, _)): U
     let b = db::load_breakdowns(&mut plan.tx, &user_id, Some(&p.card_id), today, state.utc_offset_minutes).await?.into_iter().next().ok_or_else(|| not_found("Card not found"))?;
     let emis = db::emi_rows(&mut plan.tx, &user_id, &p.card_id, today).await?;
     let pending_charges = db::pending_rows(&mut plan.tx, &p.card_id, today).await?;
+    let payments = db::paid_since_reading(&mut plan.tx, &user_id, state.utc_offset_minutes).await?.remove(&p.card_id).unwrap_or_default();
     plan.tx.commit().await?;
     let stale_pending_paise = pending_charges.iter().filter(|c| c.stale).map(|c| c.amount_paise).fold(0i64, i64::saturating_add);
     Ok(Json(CardBreakdownOut {
@@ -439,6 +442,7 @@ pub async fn breakdown(State(state): State<AppState>, Extension((user_id, _)): U
         emis,
         pending_charges,
         stale_pending_paise,
+        payments,
     }))
 }
 

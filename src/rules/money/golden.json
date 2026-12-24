@@ -277,6 +277,7 @@
         "wants_listed_paise": 111900,
         "wants_set_aside_paise": 0
       },
+      "card_payments": [],
       "cards": [
         {
           "bill_split": {
@@ -1357,6 +1358,7 @@
         "wants_listed_paise": 111900,
         "wants_set_aside_paise": 0
       },
+      "card_payments": [],
       "cards": [
         {
           "bill_split": {
@@ -2378,6 +2380,7 @@
         "wants_listed_paise": 111900,
         "wants_set_aside_paise": 0
       },
+      "card_payments": [],
       "cards": [
         {
           "bill_split": {
@@ -3369,6 +3372,7 @@
         "wants_listed_paise": 111900,
         "wants_set_aside_paise": 0
       },
+      "card_payments": [],
       "cards": [
         {
           "bill_split": {
@@ -4402,6 +4406,7 @@
         "wants_listed_paise": 111900,
         "wants_set_aside_paise": 0
       },
+      "card_payments": [],
       "cards": [
         {
           "bill_split": {
@@ -5332,6 +5337,7 @@
         "wants_listed_paise": 111900,
         "wants_set_aside_paise": 0
       },
+      "card_payments": [],
       "cards": [
         {
           "bill_split": {
@@ -6409,6 +6415,7 @@
         "wants_listed_paise": 111900,
         "wants_set_aside_paise": 0
       },
+      "card_payments": [],
       "cards": [
         {
           "bill_split": {
@@ -7478,6 +7485,7 @@
         "wants_listed_paise": 111900,
         "wants_set_aside_paise": 0
       },
+      "card_payments": [],
       "cards": [
         {
           "bill_split": {
@@ -8561,6 +8569,7 @@
         "wants_listed_paise": 111900,
         "wants_set_aside_paise": 0
       },
+      "card_payments": [],
       "cards": [
         {
           "bill_split": {
@@ -9422,6 +9431,7 @@
         "wants_listed_paise": 0,
         "wants_set_aside_paise": 0
       },
+      "card_payments": [],
       "cards": [],
       "cash": {
         "alloc_remaining": 0,
@@ -10089,6 +10099,7 @@
         "wants_listed_paise": 111900,
         "wants_set_aside_paise": 0
       },
+      "card_payments": [],
       "cards": [
         {
           "bill_split": {
@@ -11185,6 +11196,7 @@
         "wants_listed_paise": 111900,
         "wants_set_aside_paise": 0
       },
+      "card_payments": [],
       "cards": [
         {
           "bill_split": {
@@ -12296,6 +12308,7 @@
         "wants_listed_paise": 111900,
         "wants_set_aside_paise": 0
       },
+      "card_payments": [],
       "cards": [
         {
           "bill_split": {
@@ -13414,6 +13427,7 @@
         "wants_listed_paise": 199900,
         "wants_set_aside_paise": 0
       },
+      "card_payments": [],
       "cards": [
         {
           "bill_split": {
@@ -14503,6 +14517,7 @@
         "wants_listed_paise": 0,
         "wants_set_aside_paise": 0
       },
+      "card_payments": [],
       "cards": [],
       "cash": {
         "alloc_remaining": 2400000,

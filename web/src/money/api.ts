@@ -14,6 +14,8 @@ import type {
   DuplicateAnswer,
   DuplicatePair,
   GroupsOut,
+  CardPaymentBody,
+  CardPaymentRef,
   MoneyInBody,
   MoveRow,
   Plan,
@@ -142,6 +144,9 @@ export const useSplitTally = (txnId: string, amounts: string[]) =>
     retry: false,
   });
 /** Money in (S7-T13): "Save it" or "Spend it" for a credit nothing explains. */
+/** Which card a bill paid through a card app was for; `card_id: null` is none of them. */
+export const useCardPayment = () => useWrite<CardPaymentBody>("/api/money/card_payments/answer", [moneyKeys.cards]);
+export const useClearCardPayment = () => useWrite<CardPaymentRef>("/api/money/card_payments/clear", [moneyKeys.cards]);
 export const useMoneyIn = () => useWrite<MoneyInBody>("/api/money/money_in/answer");
 export const useClearAnswer = () => useWrite<{ txn_id: string }>("/api/money/questions/clear");
 export const useSetBalance = () => useWrite<{ account_id: string; balance: string }>("/api/account/update_balance");

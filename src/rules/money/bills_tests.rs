@@ -60,6 +60,7 @@ fn input(today: Date, commitments: Vec<CommitmentIn>, cards: Vec<CardIn>) -> Pla
         groceries: Default::default(),
         rollover: Default::default(),
         money_in: Vec::new(),
+        card_payments: Vec::new(),
     }
 }
 

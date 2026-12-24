@@ -16,6 +16,7 @@ pub mod budget;
 pub mod calendar;
 pub mod card_emis;
 pub mod card_paid;
+pub mod card_payment;
 pub mod card_spend;
 pub mod cards;
 pub mod cash;
@@ -132,6 +133,8 @@ pub struct Plan {
     pub month_line: String,
     /// Money that came into the spending account, still to say what it was (S7-T13).
     pub money_in: Vec<money_in::MoneyInOut>,
+    /// Card bills paid through an app that names no card, still to say which card.
+    pub card_payments: Vec<card_payment::CardPaymentOut>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub daily: Option<daily::DailyCheck>,
@@ -271,6 +274,7 @@ pub(crate) fn plan_once(input: &PlanInput) -> Plan {
         date_transfer: None,
         month_line: String::new(),
         money_in: money_in::outs(input),
+        card_payments: card_payment::outs(input),
         daily: None,
         funding,
         standing: Default::default(),

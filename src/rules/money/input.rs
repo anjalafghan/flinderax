@@ -680,6 +680,8 @@ pub struct PlanInput {
     pub treat: super::treat_jar::TreatIn,
     /// Money that came into the spending account still to say what it was (S7-T13).
     pub money_in: Vec<super::money_in::MoneyInIn>,
+    /// Card bills paid through an app that names no card, still to say which card.
+    pub card_payments: Vec<super::card_payment::CardPaymentIn>,
 }
 
 impl PlanInput {

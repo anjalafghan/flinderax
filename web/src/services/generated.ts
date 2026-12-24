@@ -629,7 +629,11 @@ month_line: string,
 /**
  * Money that came into the spending account, still to say what it was (S7-T13).
  */
-money_in: Array<MoneyInOut>, daily?: DailyCheck, 
+money_in: Array<MoneyInOut>, 
+/**
+ * Card bills paid through an app that names no card, still to say which card.
+ */
+card_payments: Array<CardPaymentOut>, daily?: DailyCheck, 
 /**
  * Allocated, funded and awaiting money in every account and goal, in one order of who is paid
  * first; each goal's projected fully-funded month and how a gap closes (ruling
@@ -1738,6 +1742,37 @@ export type MoneyInBody = {
  */
 id: string, answer: MoneyInAnswer, };
 
+export type CardChoice = { card_id: string, name: string, last_4_digits: string | null, 
+/**
+ * What there was to pay on it when the money left.
+ */
+to_pay_paise: number, };
+
+export type CardPaymentOut = { txn_id: string, on: string, amount_paise: number, 
+/**
+ * "₹4,997 went to CRED Club on 24 Dec. Which card was it for?"
+ */
+text: string, 
+/**
+ * Every card, the closest bill first: the first is the one suggested.
+ */
+cards: Array<CardChoice>, };
+
+export type CardPaymentBody = { txn_id: string, 
+/**
+ * `null`: not one of my cards.
+ */
+card_id: string | null, };
+
+export type CardPaymentRef = { txn_id: string, };
+
+export type TakenOff = { txn_id: string, on: string, amount_paise: number, 
+/**
+ * The account it left, when the person said it was for this card (they can undo that); `null`
+ * when the card's own bank reported it.
+ */
+paid_from: string | null, };
+
 export type Groceries = { outstanding_paise: number, advanced_paise: number, restored_paise: number, personal: Array<string>, advances: Array<string>, repayments: Array<string>, candidates: Array<string>, unmatched: Array<string>, };
 
 export type GroceryChoice = { txn_id: string, amount_paise: number, choice: string, };
@@ -2254,7 +2289,11 @@ snapshot_at: string | null, emis: Array<EmiRow>, pending_charges: Array<PendingR
 /**
  * The stale pending charges, which the estimate leaves out.
  */
-stale_pending_paise: number, card_id: string, name: string, due_now_paise: number, due_date: string | null, next_bill_est_paise: number, next_due_date: string | null, pay_from_account_id: string | null, 
+stale_pending_paise: number, 
+/**
+ * Payments since the figures were read, already off what is owed.
+ */
+payments: Array<TakenOff>, card_id: string, name: string, due_now_paise: number, due_date: string | null, next_bill_est_paise: number, next_due_date: string | null, pay_from_account_id: string | null, 
 /**
  * Already moved for the bill due / the next bill (never past the bill).
  */

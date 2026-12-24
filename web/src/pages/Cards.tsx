@@ -38,7 +38,7 @@ function CardRow({ card, bill }: { card: CardListItem; bill?: CardOut }) {
   );
 }
 
-/** Cards: the bill to pay first on top, each card with what it owes (its latest outstanding), its change and its limit used. */
+/** Cards: the bill to pay first on top, each card with what it owes (its latest outstanding less the payments since), its change and its limit used. */
 export default function CardsPage() {
   const cards = useCards();
   const list = cards.data?.cards ?? [];

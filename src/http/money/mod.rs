@@ -1,6 +1,7 @@
 //! The money routes. Every one answers from `db::money::plan_for`: one settle, one load, one plan.
 
 pub mod bills;
+pub mod card_payments;
 pub mod cards;
 pub mod duplicates;
 pub mod goals;
@@ -87,6 +88,8 @@ pub fn routes(state: &AppState) -> Router {
             .route("/api/money/questions/clear", post(questions::clear))
             .route("/api/money/questions/split/tally", post(questions::split_tally))
             .route("/api/money/money_in/answer", post(money_in::answer))
+            .route("/api/money/card_payments/answer", post(card_payments::answer))
+            .route("/api/money/card_payments/clear", post(card_payments::clear))
             .route("/api/goals", get(goals::list))
             .route("/api/goals/archived", get(goals::archived))
             .route("/api/goals/create", post(goals::create))

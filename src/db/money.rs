@@ -13,6 +13,7 @@ pub mod dated;
 pub mod duplicates;
 pub mod goals;
 pub mod groceries;
+pub mod card_payments;
 pub mod money_in;
 pub mod moves;
 pub mod planned;
@@ -195,6 +196,8 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
     // S7-T13: money that came into the spending account this pay period and nothing explains.
     let pay: Vec<i64> = incomes.iter().map(|i| i.amount).chain([partner.amount]).collect();
     let money_in = money_in::open(conn, user_id, &ledger, &move_linked, &accounts, pay, period.start, today, offset_minutes).await?;
+    // A past day's plan (the week's own loader) asks nothing.
+    let card_payments = if with_week { card_payments::open(conn, user_id, &ledger, pass.union(&move_linked).cloned().collect(), today, offset_minutes).await? } else { Vec::new() };
     // Dates is a nice-to-have here: a Dates problem must never take Safe to Spend down with it.
     let mut dates = dates::dates_month(conn, user_id, today, offset_minutes).await.unwrap_or_else(|_| {
         tracing::warn!("dates month for the money engine failed");
@@ -291,6 +294,7 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
         week,
         treat,
         money_in,
+        card_payments,
     };
     // Resolve the period key before projections switch to first-of-month paydays.
     let pauses = sqlx::query_as::<_, (String, String)>(

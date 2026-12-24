@@ -107,12 +107,15 @@ pub async fn load_breakdowns_at(conn: &mut SqliteConnection, user_id: &str, toda
 #[derive(sqlx::FromRow)]
 struct Activity {
     card_id: String,
+    txn_id: String,
     occurred_on: String,
     occurred_time: Option<String>,
     created_at: String,
     direction: String,
     amount_paise: i64,
     category: String,
+    /// The account a payment the person placed on the card left.
+    paid_from: Option<String>,
 }
 
 // A forwarded alert's purchase time matters, not when it was pasted. For
@@ -127,6 +130,73 @@ impl Activity {
         self.occurred_time.as_deref().and_then(|hm| crate::time::local_instant(day, hm, offset))
             .or_else(|| OffsetDateTime::parse(&self.created_at, &Rfc3339).ok()).is_some_and(|t| t > at)
     }
+}
+
+/// What happened on the cards from `from` to `to` (as known at `at`), in time order: the rows on a
+/// card, and the payments the person said were for one (`card_payments`). A payment the card's own
+/// bank reported too (same amount, within `SAME_PAYMENT_DAYS`) counts once, as the bank's.
+async fn activity(conn: &mut SqliteConnection, user_id: &str, only_card: Option<&str>, from: &str, to: &str, at: Option<&str>) -> sqlx::Result<Vec<Activity>> {
+    sqlx::query_as(
+        "SELECT card_id, txn_id, occurred_on, occurred_time, created_at, direction, amount_paise, category, NULL AS paid_from, rowid AS seq
+           FROM transactions
+          WHERE user_id = ?1 AND card_id IS NOT NULL AND account_id IS NULL AND (?2 IS NULL OR card_id = ?2)
+            AND occurred_on BETWEEN ?3 AND ?4 AND (?5 IS NULL OR created_at <= ?5)
+         UNION ALL
+         SELECT p.card_id, t.txn_id, t.occurred_on, t.occurred_time, t.created_at, 'credit', t.amount_paise, 'transfer', a.name, t.rowid
+           FROM card_payments p JOIN transactions t ON t.txn_id = p.txn_id JOIN accounts a ON a.account_id = t.account_id
+          WHERE p.user_id = ?1 AND p.card_id IS NOT NULL AND (?2 IS NULL OR p.card_id = ?2)
+            AND t.occurred_on BETWEEN ?3 AND ?4 AND (?5 IS NULL OR t.created_at <= ?5)
+            AND NOT EXISTS (
+                SELECT 1 FROM transactions c WHERE c.user_id = ?1 AND c.card_id = p.card_id AND c.direction = 'credit'
+                   AND c.category IN ('transfer', 'refund') AND c.amount_paise = t.amount_paise
+                   AND abs(julianday(c.occurred_on) - julianday(t.occurred_on)) <= ?6 AND (?5 IS NULL OR c.created_at <= ?5))
+          ORDER BY occurred_on, occurred_time, created_at, seq",
+    )
+    .bind(user_id)
+    .bind(only_card)
+    .bind(from)
+    .bind(to)
+    .bind(at)
+    .bind(crate::rules::money::card_payment::SAME_PAYMENT_DAYS)
+    .fetch_all(conn)
+    .await
+}
+
+/// When each card's figures were last read (`…Z`).
+pub async fn last_readings(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<HashMap<String, String>> {
+    Ok(sqlx::query_as::<_, (String, String)>("SELECT s.card_id, MAX(s.created_at) FROM card_snapshots s JOIN cards c ON c.card_id = s.card_id WHERE c.user_id = ? GROUP BY s.card_id")
+        .bind(user_id)
+        .fetch_all(conn)
+        .await?
+        .into_iter()
+        .collect())
+}
+
+/// A payment that came off a card since its figures were read.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, ts_rs::TS)]
+pub struct TakenOff {
+    pub txn_id: String,
+    pub on: String,
+    pub amount_paise: i64,
+    /// The account it left, when the person said it was for this card (they can undo that); `null`
+    /// when the card's own bank reported it.
+    pub paid_from: Option<String>,
+}
+
+/// The payments since each card's last reading (card id -> them): what its outstanding is less by.
+pub async fn paid_since_reading(conn: &mut SqliteConnection, user_id: &str, offset_minutes: i64) -> sqlx::Result<HashMap<String, Vec<TakenOff>>> {
+    let readings = last_readings(conn, user_id).await?;
+    let read_on = |card: &str| readings.get(card).and_then(|at| local_day_of(at, offset_minutes));
+    let Some(from) = readings.keys().filter_map(|c| read_on(c)).min() else { return Ok(HashMap::new()) };
+    let mut out: HashMap<String, Vec<TakenOff>> = HashMap::new();
+    for r in activity(conn, user_id, None, &from.to_string(), "9999-12-31", None).await? {
+        let Some(at) = readings.get(&r.card_id) else { continue };
+        let paid = r.direction == "credit" && r.category == "transfer";
+        if paid && parse_ymd_prefix(&r.occurred_on).is_some_and(|day| r.after(day, Some(at), offset_minutes)) {
+            out.entry(r.card_id).or_default().push(TakenOff { txn_id: r.txn_id, on: r.occurred_on, amount_paise: r.amount_paise, paid_from: r.paid_from });
+        }
+    }
+    Ok(out)
 }
 
 async fn breakdowns(conn: &mut SqliteConnection, user_id: &str, only_card: Option<&str>, today: Date, offset_minutes: i64, at: Option<&str>) -> sqlx::Result<Vec<CardBreakdown>> {
@@ -153,20 +223,7 @@ async fn breakdowns(conn: &mut SqliteConnection, user_id: &str, only_card: Optio
     let earliest = cards.iter()
         .filter_map(|c| local_day_of(c.9.as_deref().unwrap_or(&c.10), offset_minutes))
         .min().unwrap_or(today);
-    let activity = sqlx::query_as::<_, Activity>(
-        "SELECT card_id, occurred_on, occurred_time, created_at, direction, amount_paise, category
-           FROM transactions
-          WHERE user_id = ?1 AND card_id IS NOT NULL AND account_id IS NULL AND (?2 IS NULL OR card_id = ?2)
-            AND occurred_on BETWEEN ?3 AND ?4 AND (?5 IS NULL OR created_at <= ?5)
-          ORDER BY occurred_on, occurred_time, created_at, rowid"
-    )
-    .bind(user_id)
-    .bind(only_card)
-    .bind(earliest.to_string())
-    .bind(today.to_string())
-    .bind(at)
-    .fetch_all(&mut *conn)
-    .await?;
+    let activity = activity(conn, user_id, only_card, &earliest.to_string(), &today.to_string(), at).await?;
     let since = (today - Duration::days(PENDING_DAYS)).to_string();
     let pending: HashMap<String, i64> = sqlx::query_as::<_, (String, i64)>(
         "SELECT p.card_id, SUM(p.amount_paise) FROM pending_charges p JOIN cards c ON c.card_id = p.card_id
@@ -443,7 +500,7 @@ pub struct CardRowOut {
     pub due_day: Option<i64>,
     pub credit_limit_paise: Option<i64>,
     pub pay_from_account_id: Option<String>,
-    /// The latest snapshot's outstanding (0 with none): the old running total.
+    /// The latest snapshot's outstanding (0 with none), less the payments since it.
     pub last_total_due_paise: i64,
     /// The latest outstanding less the one before (the latest itself when it is the only one).
     pub last_delta_paise: i64,
@@ -451,8 +508,8 @@ pub struct CardRowOut {
 
 /// A user's cards (or only `only_card`), in the order they were added. The old running total is
 /// read from the snapshots, which the old app mirrored into it (P11: `card_events` stay behind).
-pub async fn card_rows(conn: &mut SqliteConnection, user_id: &str, only_card: Option<&str>) -> sqlx::Result<Vec<CardRowOut>> {
-    sqlx::query_as(
+pub async fn card_rows(conn: &mut SqliteConnection, user_id: &str, only_card: Option<&str>, offset_minutes: i64) -> sqlx::Result<Vec<CardRowOut>> {
+    let mut rows: Vec<CardRowOut> = sqlx::query_as(
         "WITH ranked AS (
              SELECT s.card_id, s.outstanding_paise,
                     ROW_NUMBER() OVER (PARTITION BY s.card_id ORDER BY s.created_at DESC, s.rowid DESC) AS n
@@ -469,8 +526,16 @@ pub async fn card_rows(conn: &mut SqliteConnection, user_id: &str, only_card: Op
     )
     .bind(user_id)
     .bind(only_card)
-    .fetch_all(conn)
-    .await
+    .fetch_all(&mut *conn)
+    .await?;
+    let paid = paid_since_reading(conn, user_id, offset_minutes).await?;
+    for c in &mut rows {
+        let paid = paid.get(&c.card_id).into_iter().flatten().map(|p| p.amount_paise).fold(0i64, i64::saturating_add);
+        let off = paid.min(c.last_total_due_paise.max(0));
+        c.last_total_due_paise -= off;
+        c.last_delta_paise -= off;
+    }
+    Ok(rows)
 }
 
 /// Stores the bank app's four numbers. Only a card's first snapshot can be a starting balance

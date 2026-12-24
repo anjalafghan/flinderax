@@ -212,6 +212,7 @@ const MONEY_TABLES: &[&str] = &[
     "moves",
     "auto_postings",
     "card_snapshots",
+    "card_payments",
     "card_emis",
     "pending_charges",
     "user_settings",

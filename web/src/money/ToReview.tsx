@@ -8,9 +8,10 @@ import type { Plan } from "@/services/generated";
 import { cn } from "@/utils/cn";
 import { DateGroupAsk, DoneLine, type Linked } from "./DateGroups";
 import { DuplicateAsk } from "./Duplicates";
+import { CardPaymentAsk } from "./CardPayment";
 import { MoneyInAsk } from "./MoneyIn";
 import { Question } from "./Questions";
-import { useClearAnswer, useDateGroups, useDuplicates, useQuestions, useWrite } from "./api";
+import { useClearAnswer, useClearCardPayment, useDateGroups, useDuplicates, useQuestions, useWrite } from "./api";
 import { UnreadAsk } from "./daily/UnreadTexts";
 import { useUnread } from "./daily/api";
 import { shortDate } from "./format";
@@ -50,11 +51,11 @@ function HappenedAsk({ d }: { d: PendingDate }) {
 type Item = { key: string; anchor: string; ask: ReactNode };
 
 /**
- * Everything that waits for an answer, one at a time: money that came in or left unexplained, things
+ * Everything that waits for an answer, one at a time: which card a bill paid was for, money that came in or left unexplained, things
  * entered twice, dates to confirm, payments that may be one date, texts joy couldn't read. An answered
  * one makes way for the next; "Later" puts one at the back. Gone when nothing waits.
  */
-export function ToReview({ plan }: { plan: Pick<Plan, "money_in"> }) {
+export function ToReview({ plan }: { plan: Pick<Plan, "money_in"> & Partial<Pick<Plan, "card_payments">> }) {
   const questions = useQuestions();
   const duplicates = useDuplicates();
   const pending = usePendingDates();
@@ -62,12 +63,18 @@ export function ToReview({ plan }: { plan: Pick<Plan, "money_in"> }) {
   const unread = useUnread();
   // The Undo on a toast outlives the question it is about, so it is held here.
   const clear = useClearAnswer();
+  const clearCard = useClearCardPayment();
   const [linked, setLinked] = useState<Linked | null>(null);
   /** Put off until the rest is done, oldest first. */
   const [later, setLater] = useState<string[]>([]);
   const { hash } = useLocation();
 
   const all: Item[] = [
+    ...(plan.card_payments ?? []).map((q) => ({
+      key: `c:${q.txn_id}`,
+      anchor: "card-payments",
+      ask: <CardPaymentAsk q={q} onUndo={() => clearCard.submit({ txn_id: q.txn_id })} />,
+    })),
     ...(plan.money_in ?? []).map((q) => ({ key: `in:${q.id}`, anchor: "money-in", ask: <MoneyInAsk q={q} /> })),
     ...(questions.data ?? [])
       .filter((q) => q.due_paise > 0)

@@ -139,6 +139,7 @@ pub fn fixture() -> PlanInput {
         groceries: Default::default(),
         rollover: Default::default(),
         money_in: Vec::new(),
+        card_payments: Vec::new(),
     }
 }
 
@@ -227,5 +228,6 @@ pub fn gold() -> PlanInput {
         groceries: Default::default(),
         rollover: Default::default(),
         money_in: Vec::new(),
+        card_payments: Vec::new(),
     }
 }

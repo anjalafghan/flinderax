@@ -273,6 +273,39 @@ test.describe("every feature is reachable by tapping from Today", () => {
     await expect(page.getByText("No imported rows changed.")).toBeVisible();
   });
 
+  test("a bill paid through CRED asks which card, comes off it in one tap, and can be taken back on the card", async ({ page }) => {
+    await register(page, uniqueName("whichcard"));
+    await seedGold(page.request);
+    const colours = { card_primary_color: [0, 0, 0], card_secondary_color: [255, 255, 255] };
+    const near = await post(page, "/api/card/create", { card_name: "Near Card", card_bank: "Other Bank", last_4_digits: "4321", ...colours });
+    const far = await post(page, "/api/card/create", { card_name: "Far Card", card_bank: "HDFC", last_4_digits: "8765", ...colours });
+    await post(page, "/api/card/snapshot", { card_id: near.card_id, total_due: "5,000.42", outstanding: "5,000.42" });
+    await post(page, "/api/card/snapshot", { card_id: far.card_id, total_due: "9,000", outstanding: "9,000" });
+    // The bank's text comes after the figures were read (instants are kept to the second).
+    await page.waitForTimeout(1_100);
+    const [y, m, d] = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }).split("-");
+    await post(page, "/api/ingest/parse", { text: `Sent Rs.4997.00 from Kotak Bank A/c X2222 to CRED Club on ${d}-${m}-${y!.slice(2)}. UPI Ref 635812345251.` });
+    await page.goto("/");
+
+    const ask = page.getByRole("article").filter({ hasText: "Which card was it for?" });
+    await reviewUntil(page, ask);
+    await tall(ask.getByRole("button", { name: "Something else" }));
+    const closest = ask.getByRole("button", { name: /Near Card/ });
+    await tall(closest);
+    await closest.click();
+    await expect(page.getByText("Taken off Near Card")).toBeVisible();
+
+    await from_today(page, "Money", "Cards", [{ link: /Near Card/ }]);
+    const paid = page.getByRole("region", { name: "Paid since the last figures" });
+    await expect(paid.getByText("From Kotak")).toBeVisible();
+    await expect(page.getByText("₹3.42").first()).toBeVisible();
+    const undo = paid.getByRole("button", { name: "Not this card" });
+    await tall(undo);
+    await undo.click();
+    await expect(paid).toHaveCount(0);
+    await expect(page.getByText("₹5,000.42").first()).toBeVisible();
+  });
+
   test("entered twice: a card's EMI typed again as a fixed payment is refused; a payment typed and sent by the bank is found from Today", async ({ page }) => {
     await register(page, uniqueName("twice"));
     await seedGold(page.request);
