@@ -1,7 +1,8 @@
 // Every request the Dates section makes. Same bearer-token pattern as services/api.ts, but it keeps
 // the HTTP status and parsed body, because a refused slip save is a 422 that carries a FormView.
 import { adoptRenewedToken } from "@/services/renew";
-import type { JoySummary } from "@/services/types";
+import { ApiError } from "@/services/api";
+import type { JoySummary } from "./types";
 import { authHeadersFor, clearSession } from "@/session";
 import { sendOrQueue } from "@/offline";
 import { errorMessageOf } from "@/services/errors";
@@ -24,21 +25,18 @@ export interface ActivityView {
   setting_key: string;
   tags: string[];
   distances: string[];
+  /** Kilometres from the nearer home, rounded up; null when it can't be told. */
+  km: number | null;
   maps_url: string | null;
   times_done: number;
   generated: boolean;
   pairs: string[];
   closed_label: string;
-  vetoed_by: string;
   door: string;
   /** The slip's own link (booking page, menu), or empty. */
   url: string;
   /** "Checked 8 months ago", or empty for slips nobody has saved. */
   checked: string;
-  /** What I privately marked this slip: "want", "fine", "no" or "". Never my partner's. */
-  my_want: "" | "want" | "fine" | "no";
-  /** We both marked it "want": the only thing either of us learns about the other's mark. */
-  both_want: boolean;
 }
 
 export interface Group {
@@ -157,6 +155,10 @@ export interface EnvelopeView {
   notes: string;
   steps: EnvelopeStep[];
   sealed: boolean;
+  /** What to know without spoiling it; empty once it is revealed. */
+  hints: string[];
+  /** When a sealed date starts (unix seconds), once its day is picked. */
+  starts_at: number | null;
   hours_note: string;
 }
 
@@ -225,15 +227,8 @@ export interface SettleOut {
   settlements: Settlement[];
 }
 
-export class ApiError<T = unknown> extends Error {
-  status: number;
-  data: T | null;
-  constructor(status: number, message: string, data: T | null) {
-    super(message);
-    this.status = status;
-    this.data = data;
-  }
-}
+// One error class for the whole app (services/api.ts); re-exported for the Dates files.
+export { ApiError };
 
 interface Options {
   /** false for the public envelope: no Authorization header and no 401 redirect. */
@@ -430,11 +425,6 @@ export const restoreSlip = (id: number) =>
   post<Go>(`/api/dates/slips/${id}/restore`);
 export const deleteSlip = (id: number) =>
   post<Go>(`/api/dates/slips/${id}/delete`);
-export const wantSlip = (id: number, level: "" | "want" | "fine" | "no") =>
-  post<Go>(`/api/dates/slips/${id}/want`, { level });
-export const unvetoSlip = (id: number) =>
-  post<Go>(`/api/dates/slips/${id}/unveto`);
-export const clearVetoes = () => post<Go>("/api/dates/slips/vetoes/clear");
 export const restoreAllSlips = () => post<Go>("/api/dates/slips/restore-all");
 export const clearPutbacks = () => post<Go>("/api/dates/putbacks/clear");
 /** `cost`: what this one date should cost, in rupees; blank keeps the slip's estimate. */
@@ -458,8 +448,9 @@ export const getEnvelope = (token: string) =>
 
 // ---- money ----
 export const getSummary = () => get<JoySummary>("/api/joy/summary");
-export const setPartnerShare = (partner_paise: number, to_savings_paise?: number) =>
-  post<{ status: boolean }>("/api/joy/partner", { partner_paise, to_savings_paise });
+/** The share as typed in rupees: the server reads it. */
+export const setPartnerShare = (partner: string) =>
+  post<{ status: boolean }>("/api/joy/partner", { partner });
 export const resetPartnerShare = () =>
   post<{ status: boolean }>("/api/joy/partner/reset");
 export const getSettle = () => get<SettleOut>("/api/joy/settle");
@@ -467,13 +458,6 @@ export const deleteSettlement = (id: number) =>
   post<{ status: boolean }>("/api/joy/settle/delete", { id });
 export const clearSettlements = () =>
   post<{ status: boolean; removed: number }>("/api/joy/settle/clear");
-export const recordSettlement = (
-  you_paid: boolean,
-  amount_paise: number,
-  note?: string,
-) =>
-  post<{ status: boolean }>("/api/joy/settle", {
-    you_paid,
-    amount_paise,
-    note,
-  });
+/** How much as typed in rupees: the server reads it. */
+export const recordSettlement = (you_paid: boolean, amount: string, note?: string) =>
+  post<{ status: boolean }>("/api/joy/settle", { you_paid, amount, note });

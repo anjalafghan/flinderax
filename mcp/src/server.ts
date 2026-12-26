@@ -4,31 +4,35 @@ import type { JoyClient } from "./client.ts";
 import { tools } from "./tools.ts";
 import { NEAR_PROMPT, nearSlips, type NearArgs } from "./near.ts";
 import { registerCustomDates } from "./custom.ts";
-import { BOTH, DATES, MONEY, allowed, prompt, tool, type Ctx } from "./register.ts";
-import {
-  CATEGORIES,
-  SORT_INBOX_PROMPT,
-  maskDigits,
-  rupeesToPaise,
-  shortHash,
-  txnKey,
-  type NewTxn,
-} from "./inbox.ts";
+import { registerDateGroups, rupees } from "./dates.ts";
+import { registerQuery } from "./query.ts";
+import { registerPayments } from "./payments.ts";
+import { registerGoals } from "./goals.ts";
+import { registerRestored } from "./restored.ts";
+import { DATES, MONEY, allowed, prompt, tool, type Ctx } from "./register.ts";
+import { CATEGORIES, SORT_INBOX_PROMPT, maskDigits, shortHash } from "./inbox.ts";
 
-/** Every tool and prompt this token may use. `scopes` undefined (local stdio) offers all of them. */
+/** Every tool and prompt this token may use. `scopes` undefined (local stdio) offers all of them.
+ * The cutover's set (money-first cutover D10): reads, a few keyed money writes, and the Dates writes,
+ * plus the restored tools (restored.ts). Deleting a transaction stays the web app's. */
 export function buildServer(client: JoyClient, scopes?: string[]): McpServer {
-  const server = new McpServer({ name: "joy", version: "0.1.0" });
+  const server = new McpServer({ name: "joy", version: "0.2.0" });
   const ctx: Ctx = { server, client, scopes };
 
   for (const t of tools)
     tool(ctx, t.name, { scopes: t.scopes, description: t.description, input: t.input }, (args) =>
-      client.get(t.path(args), t.query?.(args)),
+      client.get(t.path(args), t.query?.(args)).then((data) => (t.shape ? t.shape(data) : data)),
     );
 
   registerPlanning(ctx);
   registerInbox(ctx);
+  registerMoneyWrites(ctx);
+  registerPayments(ctx);
+  registerGoals(ctx);
+  registerRestored(ctx);
   registerCustomDates(ctx);
-  registerAnalysis(ctx);
+  registerDateGroups(ctx);
+  registerQuery(ctx);
   return server;
 }
 
@@ -67,47 +71,33 @@ function registerPlanning(ctx: Ctx) {
 
   tool(
     ctx,
-    "pace_status",
+    "money_can_i_spend",
     {
-      scopes: BOTH,
+      scopes: MONEY,
+      fallback: "Could not check that purchase.",
       description:
-        "Compare this month's money spending and Dates spending with the pace so far. Reports ahead, on pace, or behind; amounts are paise.",
-      fallback: "Could not check this month's pace.",
+        "Before a purchase: can the person spend this amount (now, or in a later money month, or on an EMI) without breaking the plan? The same answer as the app's \"Can I afford it?\": whether it fits, what it would take if not, and Safe to Spend after it. Amounts in paise. Changes nothing.",
+      input: {
+        amount_paise: z.number().int().positive(),
+        when: z.string().regex(/^\d{4}-\d{2}$/).optional(),
+        emi_months: z.number().int().min(1).max(24).optional(),
+        emi_rate_bps: z.number().int().min(0).max(6000).optional(),
+        emi_fee_paise: z.number().int().min(0).optional(),
+      },
     },
-    async () => {
-      const b = (await client.get("/api/brief")) as {
-        as_of: string;
-        money_allowance_this_month_paise: number;
-        money_spent_this_month_paise: number;
-        dates_budget_this_month_paise: number | null;
-        dates_spent_this_month_paise: number;
-      };
-      return {
-        money: pace(b.as_of, b.money_spent_this_month_paise, b.money_allowance_this_month_paise),
-        dates: pace(b.as_of, b.dates_spent_this_month_paise, b.dates_budget_this_month_paise),
-      };
+    async ({ amount_paise, when, emi_months, emi_rate_bps, emi_fee_paise }: { amount_paise: number; when?: string; emi_months?: number; emi_rate_bps?: number; emi_fee_paise?: number }) => {
+      const pay = emi_months ? { mode: "emi", months: emi_months, rate_bps: emi_rate_bps ?? 0, fee_paise: emi_fee_paise ?? 0 } : { mode: "now" };
+      const body = when === undefined ? { amount_paise, pay } : { amount_paise, pay, when };
+      // A question, not a change: a fresh key each time so a later ask is answered afresh.
+      return client.post("/api/plan/afford", body, `mcp-afford:${crypto.randomUUID()}`);
     },
   );
 }
 
-/** Spending against a straight-line share of the month's budget up to `asOf` (YYYY-MM-DD). */
-export function pace(asOf: string, spent: number, budget: number | null) {
-  if (budget === null) return { status: "no_budget", spent_paise: spent, expected_by_today_paise: null };
-  const [year, month, day] = asOf.split("-").map(Number);
-  const days = new Date(year, month, 0).getDate();
-  const expected = Math.floor((budget * day) / days);
-  return { status: paceStatus(spent, expected), spent_paise: spent, expected_by_today_paise: expected };
-}
-
-function paceStatus(spent: number, expected: number): "ahead" | "behind" | "on_pace" {
-  if (spent > expected) return "ahead";
-  if (spent < expected) return "behind";
-  return "on_pace";
-}
-
 const dismissKey = (alertId: string) => `mcp-dismiss:${alertId}`.slice(0, 100);
 
-/** The inbox of bank texts the parser missed: read them masked, post what they say, clear them. */
+/** The inbox of bank texts the parser missed: read them masked, run a cleaned-up copy through the
+ * parser, clear them. */
 function registerInbox(ctx: Ctx) {
   const { client } = ctx;
   const canClear = allowed(ctx, ["inbox:write"]);
@@ -118,7 +108,7 @@ function registerInbox(ctx: Ctx) {
     {
       scopes: MONEY,
       description:
-        "Bank texts from the last 30 days that joy's parser could not read, newest first, so they can be turned into transactions by hand. Numbers of 8 digits or more are masked to the last 4. Read-only.",
+        "Bank texts from the last 30 days that joy's parser could not read, newest first. Numbers of 8 digits or more are masked to the last 4. Read-only.",
     },
     async () => {
       const inbox = (await client.get("/api/ingest/unrecognized")) as {
@@ -126,52 +116,6 @@ function registerInbox(ctx: Ctx) {
         items: { text: string }[];
       };
       return { count: inbox.count, items: inbox.items.map((i) => ({ ...i, text: maskDigits(i.text) })) };
-    },
-  );
-
-  tool(
-    ctx,
-    "money_add_transaction",
-    {
-      scopes: ["money:write"],
-      write: true,
-      fallback: "Could not add the transaction.",
-      description:
-        "Add one transaction (source 'manual'). Give the amount in rupees as written (\"1,250.50\"); it is turned into paise exactly. Pass alert_id when it comes from money_unrecognized: calling again with the same alert_id never adds it twice, and the alert is cleared once the transaction is saved (when the token may clear the inbox). Typed by hand, identical calls also add once; for two real, identical spends on one day pass occurrence 2. Ask the person before calling this.",
-      input: {
-        occurred_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-        direction: z.enum(["debit", "credit"]),
-        amount_rupees: z.string().min(1).max(24),
-        merchant: z.string().max(120).optional(),
-        category: z.enum(CATEGORIES).optional(),
-        alert_id: z.string().min(1).max(80).optional(),
-        occurrence: z.number().int().min(1).max(50).optional(),
-      },
-    },
-    async (t: NewTxn) => {
-      const amount_paise = rupeesToPaise(t.amount_rupees);
-      const body = {
-        occurred_on: t.occurred_on,
-        direction: t.direction,
-        amount_paise,
-        merchant: t.merchant,
-        category: t.category ?? "uncategorized",
-      };
-      const saved = (await client.post("/api/ingest/transactions/create", body, await txnKey(t, amount_paise))) as {
-        txn_id?: string;
-      };
-      let note = "";
-      if (t.alert_id && !canClear) {
-        note = " This token can't clear the inbox, so the alert stays until it expires (adding it again does nothing).";
-      } else if (t.alert_id) {
-        note = await client
-          .post("/api/ingest/unrecognized/dismiss", { alert_id: t.alert_id }, dismissKey(t.alert_id))
-          .then(
-            () => " The alert is cleared from the inbox.",
-            () => " The alert could not be cleared; dismiss it with money_dismiss_unrecognized.",
-          );
-      }
-      return `Added (txn ${saved.txn_id ?? "unknown"}, ${amount_paise} paise).${note}`;
     },
   );
 
@@ -195,30 +139,49 @@ function registerInbox(ctx: Ctx) {
 
   tool(
     ctx,
-    "money_categorize_payee",
+    "money_parse_text",
     {
       scopes: ["money:write"],
       write: true,
-      fallback: "Could not tag that payee.",
+      fallback: "Could not parse it.",
       description:
-        "Give every untagged row of one payee (as money_uncategorized_payees or money_transactions names it) a category. Only blanks are filled: rows already tagged, or locked by a hand correction, are left alone. remember=true also saves a rule so future texts and statements from that payee come in tagged. Answers how many rows changed. Ask the person first.",
-      input: {
-        payee: z.string().min(1).max(120),
-        category: z.enum(CATEGORIES).exclude(["uncategorized"]),
-        remember: z.boolean().optional(),
-      },
+        "Run joy's own bank-text parser on one message (say a cleaned-up copy of an unrecognised text). If it reads it, the transaction is saved with the card or account matched, exactly as if the phone had forwarded it; the answer says created, duplicate or unrecognized. Sending the same text again does nothing. Pass alert_id (from money_unrecognized) to clear that alert from the inbox, which happens only when the answer is created: a duplicate or unrecognized answer leaves it for the person. Ask the person first.",
+      input: { text: z.string().min(1).max(2000), alert_id: z.string().min(1).max(80).optional() },
     },
-    async ({ payee, category, remember }: { payee: string; category: string; remember?: boolean }) => {
-      // Keyed by the day too: a retry today is done once, but tagging the same payee again tomorrow
-      // (after new rows arrived) is a fresh request rather than a replay of today's answer.
-      const day = new Date().toISOString().slice(0, 10);
-      const key = `mcp-payee:${await shortHash(`${day}|${payee.trim().toLowerCase()}|${category}|${remember ? 1 : 0}`)}`;
-      const res = (await client.post("/api/ingest/payees/categorize", { payee, category, remember: !!remember }, key)) as {
-        updated?: number;
-      };
-      return `Tagged ${res.updated ?? 0} row(s) of ${payee} as ${category}.${remember ? " Remembered for future imports." : ""}`;
+    async ({ text, alert_id }: { text: string; alert_id?: string }) => {
+      // Keyed on the alert too: two alerts with the same text (two identical real spends) are two
+      // parses, so the second never replays the first's `created` and clears itself with no payment.
+      const key = `mcp-parse:${await shortHash(alert_id === undefined ? text : `${alert_id}\n${text}`)}`;
+      const res = (await client.post("/api/ingest/parse", { text }, key)) as { status?: string };
+      if (!alert_id) return res;
+      // Only a new transaction means the alert is done with: a duplicate may be a different
+      // payment the parser matched to an old one, so the person decides (T6-I2).
+      let note: string;
+      if (res.status !== "created") note = `Parsed: ${res.status ?? "unknown"}. The alert stays in the inbox.`;
+      else if (!canClear) note = "Parsed: created. This token can't clear the inbox, so the alert stays in the inbox until it expires.";
+      else
+        note = await client.post("/api/ingest/unrecognized/dismiss", { alert_id }, dismissKey(alert_id)).then(
+          () => "Parsed: created. The alert is cleared from the inbox.",
+          () => "Parsed: created. The alert could not be cleared, so it stays in the inbox; clear it with money_dismiss_unrecognized.",
+        );
+      return { ...res, inbox: note };
     },
   );
+
+  prompt(
+    ctx,
+    "sort_inbox",
+    ["money:read", "money:write", "inbox:write"],
+    {
+      title: "Sort the bank texts joy could not read",
+      description: "Run the unrecognised-alert inbox through joy's parser, with your yes before anything is added.",
+    },
+    () => SORT_INBOX_PROMPT,
+  );
+}
+
+function registerMoneyWrites(ctx: Ctx) {
+  const { client } = ctx;
 
   tool(
     ctx,
@@ -247,13 +210,37 @@ function registerInbox(ctx: Ctx) {
 
   tool(
     ctx,
+    "money_set_balance",
+    {
+      scopes: ["money:write"],
+      write: true,
+      fallback: "Could not set that balance.",
+      description:
+        "Set what an account or the cash wallet holds now (an account_id from money_accounts; rupees as counted, '4,555' or '0'): 'I have 800 in my wallet'. It becomes the balance from now, as typing it in the app does; joy turns the rupees into paise itself. Ask the person first.",
+      input: {
+        account_id: z.string().min(1).max(80),
+        balance_rupees: z.string().min(1).max(24),
+      },
+    },
+    async ({ account_id, balance_rupees }: { account_id: string; balance_rupees: string }) => {
+      // Not keyed by its arguments: 800, then 500, then 800 again must apply the third time.
+      const res = (await client.post("/api/account/update_balance", { account_id, balance: balance_rupees }, `mcp-balance:${crypto.randomUUID()}`)) as {
+        account_name?: string;
+        balance_paise?: number;
+      };
+      return `Set ${res.account_name ?? account_id} to ${rupees(res.balance_paise ?? 0)}.`;
+    },
+  );
+
+  tool(
+    ctx,
     "money_set_transfer_purpose",
     {
       scopes: ["money:write"],
       write: true,
       fallback: "Could not change what that transfer was for.",
       description:
-        "Say what one credit into the reserve (a txn_id from money_transfers_in) was for: savings, card, or none (not a transfer of mine, e.g. a gift). It replaces joy's split and moves the safe-to-spend and \"Do this\" numbers with it. Ask the person first.",
+        "Say what one credit into the reserve (a txn_id from money_transfers_in) was for: savings, card, or none (not a transfer of mine, e.g. a gift). It replaces joy's split and moves Safe to Spend and the plan with it. Ask the person first.",
       input: {
         txn_id: z.string().min(1).max(80),
         purpose: z.enum(["savings", "card", "none"]),
@@ -263,101 +250,4 @@ function registerInbox(ctx: Ctx) {
       // Not keyed by its arguments: card, then savings, then card again must apply the third time.
       client.post("/api/moves/purpose", { txn_id, purpose }, `mcp-purpose:${crypto.randomUUID()}`),
   );
-
-  tool(
-    ctx,
-    "money_can_i_spend",
-    {
-      scopes: ["money:read"],
-      fallback: "Could not check that purchase.",
-      description:
-        "Before a purchase: can the person spend this amount now (or on an EMI) without breaking the plan? Uses the same Safe to Spend and 12-month projection as the app's \"Can I afford it?\". The answer is yes, yes_from_savings, wait or no, with reasons, Safe to Spend after it, and for an EMI the monthly cost and the extra it costs. Changes nothing.",
-      input: {
-        amount_paise: z.number().int().positive(),
-        emi_months: z.number().int().min(1).max(60).optional(),
-        emi_rate_bps: z.number().int().min(0).max(6000).optional(),
-        emi_fee_paise: z.number().int().min(0).optional(),
-      },
-    },
-    async ({ amount_paise, emi_months, emi_rate_bps, emi_fee_paise }: { amount_paise: number; emi_months?: number; emi_rate_bps?: number; emi_fee_paise?: number }) => {
-      const pay = emi_months ? { mode: "emi", months: emi_months, rate_bps: emi_rate_bps ?? 0, fee_paise: emi_fee_paise ?? 0 } : { mode: "now" };
-      // A question, not a change: a fresh key each time so a later ask is answered afresh.
-      return client.post("/api/plan/afford", { amount_paise, pay }, `mcp-afford:${crypto.randomUUID()}`);
-    },
-  );
-
-  tool(
-    ctx,
-    "money_parse_text",
-    {
-      scopes: ["money:write"],
-      write: true,
-      fallback: "Could not parse it.",
-      description:
-        "Run joy's own bank-text parser on one message (say a cleaned-up copy of an unrecognised text). If it reads it, the transaction is saved with the card or account matched, exactly as if the phone had forwarded it; the answer says created, duplicate or unrecognized. Sending the same text again does nothing. Ask the person first.",
-      input: { text: z.string().min(1).max(2000) },
-    },
-    async ({ text }: { text: string }) =>
-      client.post("/api/ingest/parse", { text }, `mcp-parse:${await shortHash(text)}`),
-  );
-
-  prompt(
-    ctx,
-    "sort_inbox",
-    ["money:read", "money:write", "inbox:write"],
-    {
-      title: "Sort the bank texts joy could not read",
-      description: "Turn the unrecognised-alert inbox into transactions, with your yes before anything is added.",
-    },
-    () => SORT_INBOX_PROMPT,
-  );
-}
-
-function registerAnalysis(ctx: Ctx) {
-  tool(
-    ctx,
-    "save_analysis",
-    {
-      scopes: ["analysis:write"],
-      write: true,
-      fallback: "Could not save.",
-      description:
-        "Save a written analysis to the joy app, where it shows on the Review page. Title up to 120 characters, body up to 20,000 characters of plain text (no HTML). Write it in rupees, not paise.",
-      input: { title: z.string().min(1).max(120), body: z.string().min(1).max(20000) },
-    },
-    async ({ title, body }: { title: string; body: string }) => {
-      // Keyed on the content: sending the same report twice stores it once.
-      const key = `mcp-analysis:${await shortHash(`${title}\n${body}`)}`;
-      const saved = (await ctx.client.post("/api/analyses", { title, body, source: "claude" }, key)) as { id?: string };
-      return `Saved. It is now on the Review page (id ${saved.id ?? "unknown"}).`;
-    },
-  );
-
-  // It reads the export (both scopes) and saves (analysis:write).
-  prompt(
-    ctx,
-    "analyse_money",
-    [...BOTH, "analysis:write"],
-    {
-      title: "Analyse my money and save it to the app",
-      description: "Read the full export and the forecast, find what matters, and save a short report to the Review page.",
-      argsSchema: { focus: z.string().optional() },
-    },
-    ({ focus }: { focus?: string }) => analysePrompt(focus),
-  );
-}
-
-export function analysePrompt(focus?: string): string {
-  return [
-    "Analyse my money in joy and save what you find.",
-    focus ? `Focus on: ${focus}.` : "",
-    "1. Call analyses_list first, so you don't repeat an earlier report.",
-    "2. Call money_export_all for the full history, and money_forecast and money_commitments for what is ahead.",
-    "3. Work out the numbers carefully from the rows (amounts are integer paise; 100 paise = 1 rupee). Show the figures you rely on, and say so when the data is too thin to conclude.",
-    "4. Find: where spending changed and why, recurring leaks, what the next few months look like against commitments and income, and one to three concrete actions. Weigh them against my goals (a wedding, one child).",
-    "5. Call save_analysis once with a plain-text report: a short title and a body of a few short sections. Use rupees. No HTML.",
-    "Do not change anything else. Do not reveal my partner's private answers or any sealed surprise.",
-  ]
-    .filter(Boolean)
-    .join("\n");
 }

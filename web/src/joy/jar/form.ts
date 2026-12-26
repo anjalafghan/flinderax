@@ -14,7 +14,6 @@ export interface PickForm {
   reason?: string;
   current?: string;
   reroll?: string;
-  veto?: string;
   middle?: string;
   when?: string;
   start?: string;
@@ -98,7 +97,7 @@ export function toggleStart(
   return current === value ? "" : value;
 }
 
-/** The server's `state` is the kept filters plus where the draw has got to, WITHOUT reroll/veto set. */
+/** The server's `state` is the kept filters plus where the draw has got to, WITHOUT reroll set. */
 export const putBackForm = (
   state: PickForm,
   reason?: PutBackReason,
@@ -106,7 +105,6 @@ export const putBackForm = (
   compact({
     ...state,
     reroll: "1",
-    veto: "",
     reason: PUT_BACK_REASONS.some((r) => r.value === reason) ? reason : "",
   });
 
@@ -119,9 +117,6 @@ export const PUT_BACK_REASONS: { value: PutBackReason; label: string }[] = [
   { value: "too_pricey", label: "Too pricey" },
   { value: "not_my_thing", label: "Not my thing" },
 ];
-/** "Not for me": out of the draw for both of us; there is no limit on putting back. */
-export const vetoForm = (state: PickForm): PickForm =>
-  compact({ ...state, veto: "1", reroll: "" });
 
 /** The sentence after a relax: write the loosened filters back so it tells the truth. */
 export function applyRelax(f: Filters, relax: PickForm): Filters {
@@ -142,3 +137,14 @@ export const stampDate = (server: string, now = new Date()) =>
   [now.getDate(), now.getMonth() + 1, now.getFullYear()]
     .map((n) => String(n).padStart(2, "0"))
     .join(" · ");
+
+/**
+ * The sentence's budget word for what was typed. The server reads the budget when drawing
+ * (`validate::paise_from_text`; anything else is no budget), so only the shape it takes, an amount
+ * of digits and commas with at most two decimals, above nought, shows as "₹…" (review m4).
+ */
+export function budgetLabel(typed: string): string {
+  const text = typed.trim().replace(/^₹\s*/, "");
+  const plain = /^[\d,\s]*(\.\d{0,2})?$/.test(text) && /\d/.test(text);
+  return plain && /[1-9]/.test(text) ? `₹${text}` : "Any budget";
+}

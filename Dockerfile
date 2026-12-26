@@ -1,30 +1,33 @@
-# One image, one server: the Rust binary serves the API and the built web app.
+# The image: one Rust binary serving the API and the built web app, plus the Claude connector
+# (mcp/) under Bun. The build context is the repo root (`fly deploy --depot=false`).
 #
 # Fly runs linux/amd64. Every build stage runs on the machine doing the build ($BUILDPLATFORM) and
-# cross-compiles for the target, so on an Apple-silicon Mac nothing heavy runs under emulation
-# (a from-source build went from ~33 min under Rosetta to a couple of minutes). Only the runtime
-# stage and the small `mcp` stage (which provides the amd64 bun binary) are the target platform.
+# cross-compiles for the target, so on an Apple-silicon Mac nothing heavy runs under emulation.
+# Only the runtime stage and the small `bun` stage (which provides the amd64 bun binary) are the
+# target platform.
 
-# Stage 1: build the web app with Bun. Its output is the same on any platform.
+# The web app, built with Bun. Its output is the same on any platform.
 # Pinned so a rebuild is the same build; bump on purpose (bun matches the local bun.lock writer).
-FROM --platform=$BUILDPLATFORM oven/bun:1.4.1 AS frontend
-WORKDIR /app
-COPY package.json bun.lock ./
-COPY web/package.json web/
+FROM --platform=$BUILDPLATFORM oven/bun:1.4.5 AS frontend
+WORKDIR /app/web
+COPY web/package.json web/bun.lock ./
 RUN bun install --frozen-lockfile
-COPY web/ web/
-RUN bun run --cwd web build && sh web/split-static.sh web/dist web/dist-static
+COPY web/ ./
+RUN bun run build && sh split-static.sh dist dist-static
 
-# The remote MCP server (mcp/src/http.ts): Joy runs it under Bun on loopback and forwards /mcp to it.
-# Target platform on purpose: the bun binary copied out of here must be the one that runs on Fly.
-FROM oven/bun:1.4.1 AS mcp
+# The Claude connector (mcp/src/http.ts): joy runs it under Bun on loopback and forwards /mcp to it.
+# Bundled into one file, so the image carries no node_modules (26 MB -> 0.4 MB). Same on any platform.
+FROM --platform=$BUILDPLATFORM oven/bun:1.4.5 AS mcp
 WORKDIR /app/mcp
 COPY mcp/package.json mcp/bun.lock ./
-RUN bun install --production --frozen-lockfile
+RUN bun install --frozen-lockfile
 COPY mcp/src ./src
+RUN bun build src/http.ts --target=bun --minify-syntax --minify-whitespace --outfile http.js
 
-# Stage 2: build the Rust server.
-# Rust matches the local toolchain; bookworm matches the runtime image below.
+# The bun binary that runs it: target platform on purpose, so it is the one that runs on Fly.
+FROM oven/bun:1.4.5 AS bun
+
+# The Rust server. Rust matches the local toolchain; bookworm matches the runtime image below.
 FROM --platform=$BUILDPLATFORM lukemathwalker/cargo-chef:0.1.78-rust-1.99.1-bookworm AS chef
 WORKDIR /app
 
@@ -32,14 +35,14 @@ FROM chef AS planner
 COPY . .
 RUN cargo chef prepare --recipe-path recipe.json
 
-# The cross-compiler: zig as the linker (the same cargo-zigbuild the release's fast path uses on the Mac).
+# The cross-compiler: zig as the linker, through cargo-zigbuild.
 FROM chef AS builder
 ARG BUILDARCH
 ARG TARGETARCH
-# The URLs and hashes below are for this version: bump them together.
+# The URLs and hashes below are for this version: bump them together (same pins as the root Dockerfile).
 ARG ZIG_VERSION=0.17.1
 ARG CARGO_ZIGBUILD_VERSION=0.24.1
-# Zig comes from its PyPI wheel (served by a fast CDN; ziglang.org took 5 minutes), pinned by hash.
+# Zig comes from its PyPI wheel (served by a fast CDN), pinned by hash.
 RUN set -eu; \
     case "$BUILDARCH" in \
       arm64) url=https://files.pythonhosted.org/packages/91/72/bb7c4f098ba3e535fa2ebefd9f26327ba63fb0672562959255cb5dd37aff/ziglang-$ZIG_VERSION-py3-none-manylinux_2_17_aarch64.manylinux2014_aarch64.musllinux_1_1_aarch64.whl; \
@@ -61,25 +64,25 @@ RUN case "$TARGETARCH" in \
     esac > /rust-target \
     && rustup target add "$(cat /rust-target)"
 
-# Same SQLite build flag as .cargo/config.toml, set before `cook` so the cached dependency layer matches.
+# The SQLite build flag .cargo/config.toml gives local builds, set here before `cook` so the cached
+# dependency layer matches.
 ENV LIBSQLITE3_FLAGS=-DSQLITE_DEFAULT_MEMSTATUS=0
 COPY --from=planner /app/recipe.json recipe.json
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,target=/root/.cache \
-    cargo chef cook --profile deploy --zigbuild --target "$(cat /rust-target)" --recipe-path recipe.json
+    cargo chef cook --release --zigbuild --target "$(cat /rust-target)" --recipe-path recipe.json
 
 COPY . .
-# Compile-time SQL checks use the committed .sqlx data (run `cargo sqlx prepare` after changing queries).
+# Compile-time SQL checks use the committed .sqlx data.
 ENV SQLX_OFFLINE=true
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,target=/root/.cache \
-    cargo zigbuild --profile deploy --bin joy --target "$(cat /rust-target)" \
-    && cp "target/$(cat /rust-target)/deploy/joy" /app/joy
+    cargo zigbuild --release --bin joy --target "$(cat /rust-target)" \
+    && cp "target/$(cat /rust-target)/release/joy" /app/joy
 
 # Final image. Layers go from least to most often changed, so a release only pushes the last ones.
-# Keep this stage in step with Dockerfile.prebuilt (the release's fast path).
 FROM debian:bookworm-20261104-slim AS runtime
 WORKDIR /app
 # tzdata: TZ=Asia/Kolkata decides local dates. ca-certificates: HTTPS to the weather API (rustls).
@@ -88,15 +91,17 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --create-home --home-dir /home/joy --shell /usr/sbin/nologin joy \
     && mkdir -p /data && chown joy:joy /data
-ENV JOY_MCP_ENTRY=/app/mcp/src/http.ts
+ENV HOST=0.0.0.0
+ENV JOY_MCP_ENTRY=/app/mcp/http.js
+ENV JOY_MCP_BUN=/usr/local/bin/bun
 ENV STATIC_DIR=/app/dist
 ENV TZ=Asia/Kolkata
 EXPOSE 3000
 # Starts as root to fix /data ownership, then runs joy (and its Bun child) as the joy user.
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
-COPY --from=mcp /usr/local/bin/bun /usr/local/bin/bun
-COPY --from=mcp /app/mcp ./mcp
+COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
+COPY --from=mcp /app/mcp/http.js ./mcp/http.js
 COPY --from=frontend /app/web/dist-static ./dist
 COPY --from=frontend /app/web/dist ./dist
 COPY --from=builder /app/joy /usr/local/bin/joy

@@ -1,0 +1,253 @@
+/* The year's scrapbook (year/book/): a real book. A phone shows one page, edge to edge; a wide screen shows it
+   open on two. Pages lie flat and all of one paper; what was stuck in is what differs. Everything here is a
+   physical thing with its own colours in light and dark. */
+
+.joy #book, .joy #wall { scroll-margin-top: 120px; }
+/* The height is what is left of the small view (svh): the browser's bars come and go while a page is in the air,
+   and the book must not change size with them. --u is a hundredth of the page's width, or less where the page is short. */
+.joy .bk { --ph: clamp(400px, calc(100svh - 200px - env(safe-area-inset-top) - env(safe-area-inset-bottom)), 700px); --u: min(1cqw, calc(var(--ph) / 142)); --paper: #f5ecda; position: relative; scroll-margin-top: calc(74px + env(safe-area-inset-top)); }
+.joy .bk.is-wide { --ph: clamp(560px, calc(100svh - 196px), 760px); }
+.joy .bk-stage { position: relative; perspective: 2400px; touch-action: pan-y; -webkit-user-select: none; user-select: none; }
+.joy .bk-look { transition: transform 420ms cubic-bezier(0.2, 0.7, 0.3, 1); }
+.joy .bk.is-wide .bk-look { transform-style: preserve-3d; }
+.joy .bk-body { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); height: var(--ph); }
+.joy .bk.is-wide .bk-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); margin: 0 14px; }
+.joy .bk.is-one .bk-tabs { margin-bottom: 8px; }
+/* on a phone the page is the book: it goes to the edges, and what turns goes out over the left one */
+.joy .bk.is-one .bk-stage { margin: 0 calc(var(--gutter) * -1); overflow: hidden; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.1), 0 10px 24px rgb(0 0 0 / 0.3); }
+
+/* ── paper ── */
+.joy .bk-page { position: relative; z-index: 0; isolation: isolate; min-width: 0; height: var(--ph); }
+.joy .bk .y-page { height: 100%; min-height: 0; margin: 0; padding: 34px 26px 40px; animation: none; overflow: hidden; border-radius: 0; background-color: var(--paper); box-shadow: inset 0 0 70px rgb(140 100 50 / 0.13); }
+.joy .bk.is-wide .y-page { padding: 44px 44px 48px; }
+.joy .bk .y-page::before { content: none; }
+.joy .bk.is-wide .bk-page[data-side="left"] .y-page { border-radius: 7px 0 0 7px; }
+.joy .bk.is-wide .bk-page[data-side="right"] .y-page { border-radius: 0 7px 7px 0; }
+/* the page dips into the binding, and catches the light just before it */
+.joy .bk .y-page::after { content: ""; position: absolute; z-index: 6; top: 0; bottom: 0; left: 0; width: 26%; pointer-events: none; background: linear-gradient(90deg, rgb(70 40 15 / 0.3), rgb(80 50 20 / 0.12) 14%, rgb(90 60 30 / 0.04) 38%, rgb(255 255 255 / 0.14) 62%, transparent); }
+.joy .bk.is-wide .bk-page[data-side="left"] .y-page::after,
+.joy .bk-copy.is-left .y-page::after { left: auto; right: 0; transform: scaleX(-1); }
+.joy .bk.is-one .y-page::after { width: 13%; opacity: 0.8; }
+.joy .bk-no { position: absolute; z-index: 5; left: 0; right: 0; bottom: 11px; text-align: center; pointer-events: none; font: 400 13px/1 var(--font-ui); font-variant-numeric: tabular-nums; color: #7c674b; }
+.joy .bk-front .y-doodles { position: absolute; right: 26px; bottom: 34px; margin: 0; }
+.joy .bk .y-best .y-hand-h-s { font-size: 1.4rem; line-height: 1.12; overflow-wrap: break-word; }
+.joy .bk .bk-front { container-type: inline-size; }
+.joy .bk-fit { position: relative; z-index: 1; flex: 1; min-height: 0; }
+.joy .bk-fit-in { transform-origin: 0 0; }
+
+/* the pages under the open ones, and the boards */
+.joy .bk-under { position: absolute; inset: 0; border-radius: 7px; background: #e9dfca; box-shadow: inset 0 0 0 1px rgb(120 90 50 / 0.3); transform: translate(calc(var(--z) * 1.3px), calc(var(--z) * 1.2px)); }
+.joy .bk-under:nth-child(even) { background: #ddd0b6; transform: translate(calc(var(--z) * -1.3px), calc(var(--z) * 1.2px)); }
+.joy .bk-board { position: absolute; inset: -8px -12px -13px; border-radius: 10px; background: #1c4650; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12), inset 0 0 0 5px rgb(0 0 0 / 0.12), 0 34px 50px -12px rgb(0 0 0 / 0.5), 0 8px 14px rgb(0 0 0 / 0.28); }
+.joy .bk.is-one :is(.bk-under, .bk-board) { display: none; }
+
+/* ── the page that turns (curl.ts): only transforms move ── */
+.joy .bk-copy { position: absolute; left: 0; top: 0; max-width: none; }
+.joy .bk-copy *, .joy .bk-copy *::before, .joy .bk-copy *::after { animation-duration: 0s !important; animation-delay: 0s !important; transition: none !important; }
+.joy .bk-held { position: absolute; z-index: 2; pointer-events: none; overflow: hidden; }
+.joy .bk-air { position: absolute; z-index: 4; top: 0; left: 0; width: 0; height: 0; pointer-events: none; }
+.joy .bk.is-wide .bk-air { left: 50%; }
+.joy .cu { position: absolute; left: 0; top: 0; }
+.joy .cu-clip { position: absolute; left: 0; top: 0; overflow: hidden; transform-origin: 0 0; will-change: transform; }
+.joy .cu-page { position: absolute; overflow: hidden; left: 0; top: 0; transform-origin: 0 0; will-change: transform; background: var(--paper); }
+.joy .cu-page.is-face { background: none; }
+/* its edges throw a soft shadow on whatever it hangs over */
+.joy .cu-page.is-back { box-shadow: 0 0 5px rgb(60 35 12 / 0.34), 0 0 26px 4px rgb(60 35 12 / 0.34); }
+.joy .cu-back, .joy .cu-ghost { position: absolute; inset: 0; overflow: hidden; }
+.joy .cu-back { transform: scaleX(-1); }
+/* the print, seen through the paper */
+.joy .cu-ghost { opacity: 0.11; }
+.joy .cu-ghost .y-page { background: none !important; box-shadow: none !important; }
+.joy .cu-ghost .y-page::after { content: none; }
+.joy .cu-shade { position: absolute; inset: 0; background: #3a2208; }
+/* the paper rising to the fold: a dark line, then the light it catches */
+.joy .cu-light { position: absolute; left: 0; top: 0; width: 170px; height: 2600px; transform-origin: 0 0; opacity: var(--deep, 1); background: linear-gradient(90deg, rgb(70 42 14 / 0.02), rgb(255 250 238 / 0.18) 12%, rgb(70 42 14 / 0.1) 38%, rgb(70 42 14 / 0.05) 66%, transparent); }
+.joy .cu-beneath { position: absolute; left: 0; top: 0; overflow: hidden; }
+.joy .cu-under { position: absolute; left: 0; top: 0; width: 120px; height: 2600px; transform-origin: 0 0; will-change: transform; background: linear-gradient(90deg, rgb(50 28 8 / 0.5), rgb(50 28 8 / 0.24) 22%, rgb(50 28 8 / 0.08) 55%, transparent); }
+
+/* ── the cover ── */
+.joy .bk-lid { position: absolute; z-index: 5; inset: -8px -12px -13px 0; transform-origin: 0 50%; transform-style: preserve-3d; }
+.joy .bk.is-wide .bk-lid { left: 50%; }
+.joy .bk.is-one .bk-lid { inset: 0; }
+.joy .bk-lid-back { position: absolute; inset: 0; overflow: hidden; border-radius: 4px 10px 10px 4px; background: #1c4650; -webkit-backface-visibility: hidden; backface-visibility: hidden; transform: rotateY(180deg); }
+.joy .bk-lid-back .bk-copy { left: auto; right: 0; top: 8px; }
+.joy .bk-cover { position: absolute; inset: 0; display: block; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 4px 10px 10px 4px; cursor: pointer; overflow: hidden; color: #f3e6c8; -webkit-backface-visibility: hidden; backface-visibility: hidden;
+  background:
+    linear-gradient(90deg, rgb(0 0 0 / 0.34), rgb(0 0 0 / 0.05) 5%, rgb(255 255 255 / 0.07) 6.4%, transparent 9%),
+    radial-gradient(120% 90% at 30% 10%, rgb(255 255 255 / 0.13), transparent 55%),
+    repeating-linear-gradient(0deg, rgb(255 255 255 / 0.035) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(90deg, rgb(0 0 0 / 0.08) 0 1px, transparent 1px 3px),
+    #215463; }
+.joy .bk-cover:focus-visible { outline: 3px solid #f0c04e; outline-offset: -8px; }
+/* shut, a book is one page wide: it slides over to make room as it opens */
+.joy .bk.is-wide .bk-body { transition: transform 1200ms cubic-bezier(0.55, 0.05, 0.25, 1); }
+.joy .bk.is-wide.is-shut .bk-body { transform: translateX(-25%); }
+.joy .bk.is-wide:is(.is-shut, .is-opening) .bk-body > .bk-page[data-side="left"] { visibility: hidden; }
+.joy .bk.is-wide:is(.is-shut, .is-opening) :is(.bk-board, .bk-under) { left: 50%; }
+.joy .bc-label { position: absolute; left: 14%; right: 14%; top: 13%; display: grid; justify-items: center; gap: 2px; padding: 26px 16px 24px; background: #f6eddc; color: #2b1d12; rotate: -2.4deg; box-shadow: inset 0 0 0 5px #f6eddc, inset 0 0 0 6.5px #a8321f, 0 2px 3px rgb(0 0 0 / 0.35), 0 10px 16px rgb(0 0 0 / 0.22); font-family: var(--font-display); line-height: 1; }
+.joy .bc-our { font-size: clamp(1.7rem, 7vw, 2.4rem); }
+.joy .bc-year { font-size: clamp(3.6rem, 18vw, 5.6rem); color: #a8321f; letter-spacing: 0.01em; }
+.joy .bc-n { margin-top: 8px; font: 400 1.35rem/1.1 var(--font-hand); }
+.joy .bc-jar { position: absolute; left: 50%; bottom: 9%; width: 38%; max-height: 34%; translate: -50% 0; fill: none; stroke: #e7c675; stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; filter: drop-shadow(0 1px 0 rgb(0 0 0 / 0.45)) drop-shadow(0 -0.6px 0 rgb(255 255 255 / 0.3)); }
+.joy .bc-band { position: absolute; top: 0; bottom: 0; right: 9%; width: 12px; background: linear-gradient(90deg, #7a1c13, #c24a34 45%, #8d2417); box-shadow: 0 0 5px rgb(0 0 0 / 0.5); }
+
+
+/* ── a page of the scrapbook: sizes are in % of the page's width, so it is the same page on every screen ── */
+.joy .bk .sc { display: block; padding: 0; container-type: inline-size; color: #24303a; --hand: "Caveat", var(--font-hand), cursive; --note: "Gochi Hand", "Caveat", cursive; }
+.joy .sc-dates { position: absolute; inset: 1.5% 0 5.5%; display: grid; grid-template-rows: minmax(0, 1fr); }
+.joy .sc.is-two .sc-dates { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+.joy .sc.is-first .sc-dates { top: 24%; }
+.joy .sc-date { position: relative; }
+.joy .sc-p { position: absolute; left: calc(50% + var(--m) * var(--x) * 1%); top: calc(var(--y) * 1%); width: calc(var(--w) * calc(1 * var(--u))); translate: -50% -50%; rotate: calc(var(--m) * var(--turn) * 1deg); }
+.joy .sc.is-first .sc-photo, .joy .sc:not(.is-two) .sc-photo { width: calc(var(--w) * calc(1.28 * var(--u))); }
+.joy .sc:not(.is-two) .sc-thing { width: calc(var(--w) * calc(1.15 * var(--u))); }
+.joy .sc-bit { position: absolute; left: calc(var(--x) * 1%); top: calc(var(--y) * 1%); width: calc(var(--w) * calc(1 * var(--u))); translate: -50% -50%; rotate: calc(var(--turn) * 1deg); pointer-events: none; }
+.joy .sc-bit svg { width: 100%; height: auto; }
+
+/* the scrap of paper a date is stuck on: torn, so its white core shows along the edge */
+.joy .sc-scrap { position: absolute; left: calc(50% + var(--m) * -4%); top: 47%; width: calc(86 * var(--u)); height: 78%; translate: -50% -50%; rotate: calc(var(--turn) * 0.9deg); filter: drop-shadow(0 1px 1px rgb(52 32 14 / 0.28)) drop-shadow(0 3px 5px rgb(52 32 14 / 0.14)); }
+.joy .sc-scrap > i { position: absolute; inset: 0; background: #fffdf7; }
+.joy .sc-scrap > i > i { position: absolute; inset: calc(0.7 * var(--u)); }
+.joy .sc-scrap.is-wrap > i > i { background: linear-gradient(rgb(250 244 234 / 0.5), rgb(250 244 234 / 0.5)), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='46' height='46'%3E%3Crect width='46' height='46' fill='%23f3ddd3'/%3E%3Cg fill='%23a8321f'%3E%3Cpath d='M11 18S3 13 2 8c0-3 2-5 4.600-5C9 3 10 4 11 5.500 12 4 13 3 15.400 3 18 3 20 5 20 8c-1 5-9 10-9 10z'/%3E%3Cpath d='M34 41s-8-5-9-10c0-3 2-5 4.600-5 2.400 0 3.400 1 4.400 2.500 1-1.500 2-2.500 4.400-2.500C41 26 43 28 43 31c-1 5-9 10-9 10z'/%3E%3C/g%3E%3C/svg%3E"); }
+.joy .sc-scrap.is-graph > i > i { background: linear-gradient(rgb(70 120 130 / 0.22) 1px, transparent 1px) 0 0 / calc(3.4 * var(--u)) calc(3.4 * var(--u)), linear-gradient(90deg, rgb(70 120 130 / 0.22) 1px, transparent 1px) 0 0 / calc(3.4 * var(--u)) calc(3.4 * var(--u)), #dcebe4; }
+.joy .sc-scrap.is-card > i > i { background: var(--tint, #e6c9b4); }
+.joy .sc-scrap.is-old > i > i { background: repeating-linear-gradient(rgb(120 80 40 / 0) 0 calc(4.4 * var(--u)), rgb(120 80 40 / 0.26) calc(4.4 * var(--u)) calc(calc(4.4 * var(--u)) + 1px)), linear-gradient(120deg, #ead6ad, #e2c892); }
+.joy .sc-scrap.is-kraft > i > i { background: radial-gradient(rgb(90 55 20 / 0.16) 0.6px, transparent 1px) 0 0 / 5px 5px, #d2ab7c; }
+.joy .sc[data-month="1"] { --tint: #c5dbe9; } .joy .sc[data-month="2"] { --tint: #f0c3c6; } .joy .sc[data-month="3"] { --tint: #ecc3dc; } .joy .sc[data-month="4"] { --tint: #cfe0b4; }
+.joy .sc[data-month="5"] { --tint: #f5d98d; } .joy .sc[data-month="6"] { --tint: #b2d0d6; } .joy .sc[data-month="7"] { --tint: #b4cfc0; } .joy .sc[data-month="8"] { --tint: #c4d9ab; }
+.joy .sc[data-month="9"] { --tint: #efcfa8; } .joy .sc[data-month="10"] { --tint: #efbd80; } .joy .sc[data-month="11"] { --tint: #dcbca6; } .joy .sc[data-month="12"] { --tint: #b3c9ab; }
+
+/* photos */
+.joy .sc-print { position: relative; display: block; background: #fdfcf8; box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.1), 0 1px 2px rgb(52 32 14 / 0.3), calc(-1.6 * var(--u)) calc(3 * var(--u)) calc(2.6 * var(--u)) calc(-2.2 * var(--u)) rgb(52 32 14 / 0.6), calc(1.6 * var(--u)) calc(3 * var(--u)) calc(2.6 * var(--u)) calc(-2.2 * var(--u)) rgb(52 32 14 / 0.6); }
+.joy .sc-print img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 5; object-fit: cover; background: #d9cbb4; pointer-events: none; }
+.joy .sc-print.is-instant { padding: 5.5% 5.5% 19%; }
+.joy .sc-print.is-instant img { aspect-ratio: 1; }
+.joy .sc-print.is-corners { padding: 2.5%; }
+.joy .sc-print.is-torn { padding: 4%; }
+/* a page of photos: they come first, and what goes with them keeps out of their way */
+.joy .sc .is-album .sc-scrap { height: 92%; top: 48%; width: calc(92 * var(--u)); }
+.joy .sc .is-album :is(.sc-photo, .sc-thing) { width: calc(var(--w) * calc(1 * var(--u))); }
+.joy .sc .is-album .sc-label { font-size: calc(6.4 * var(--u)); }
+.joy .sc .is-album .sc-label.is-long { font-size: calc(5 * var(--u)); }
+.joy .sc .is-album .sc-note { font-size: calc(4.3 * var(--u)); padding: calc(2.2 * var(--u)) calc(2.8 * var(--u)) calc(2.8 * var(--u)); }
+.joy .sc-print.is-small { padding: 4%; }
+.joy .sc-print.is-small img { aspect-ratio: 1 / 1.06; }
+.joy .is-small .sc-tape { top: calc(-2 * var(--u)); width: calc(10 * var(--u)); height: calc(3.8 * var(--u)); }
+.joy .sc-over { position: absolute; inset: 4%; display: grid; place-items: center; background: rgb(43 29 18 / 0.52); color: #fffaf0; font: 700 calc(9 * var(--u))/1 var(--hand); }
+.joy .sc-tape { position: absolute; z-index: 2; left: 50%; top: calc(-3.4 * var(--u)); width: calc(19 * var(--u)); height: calc(6 * var(--u)); translate: -50% 0; rotate: -4deg; clip-path: polygon(0 0, 100% 0, 97% 25%, 100% 50%, 97% 75%, 100% 100%, 0 100%, 3% 75%, 0 50%, 3% 25%); background: rgb(236 229 210 / 0.88); }
+.joy .sc-tape.is-stripe { background: rgb(238 182 176 / 0.9) repeating-linear-gradient(45deg, rgb(255 255 255 / 0.5) 0 5px, transparent 5px 11px); }
+.joy .sc-tape.is-dot { background: rgb(176 206 230 / 0.9) radial-gradient(rgb(255 255 255 / 0.85) 2px, transparent 2.5px) 0 0 / 10px 10px; }
+.joy .sc-tape.is-grid { background: rgb(184 207 158 / 0.9) linear-gradient(rgb(255 255 255 / 0.55) 1px, transparent 1px) 0 0 / 7px 7px; }
+.joy .sc-corner { position: absolute; width: calc(6.5 * var(--u)); height: calc(6.5 * var(--u)); background: #2b2522; clip-path: polygon(0 0, 100% 0, 0 100%); }
+.joy .sc-corner[data-k="0"] { left: calc(-0.8 * var(--u)); top: calc(-0.8 * var(--u)); } .joy .sc-corner[data-k="1"] { right: calc(-0.8 * var(--u)); top: calc(-0.8 * var(--u)); rotate: 90deg; } .joy .sc-corner[data-k="2"] { right: calc(-0.8 * var(--u)); bottom: calc(-0.8 * var(--u)); rotate: 180deg; } .joy .sc-corner[data-k="3"] { left: calc(-0.8 * var(--u)); bottom: calc(-0.8 * var(--u)); rotate: 270deg; }
+.joy .sc-clip { position: absolute; z-index: 2; left: 16%; top: calc(-4.4 * var(--u)); width: calc(4.6 * var(--u)); height: auto; rotate: 7deg; filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.3)); }
+
+/* what we brought home, what we wrote, what it cost, when it was */
+/* a sheet of its own, so its moment never repaints the page around it */
+.joy .sc-thing { will-change: transform; --ks-size: calc(var(--w) * calc(1 * var(--u)) / 25); display: grid; place-items: center; }
+.joy .sc:not(.is-two) .sc-thing { --ks-size: calc(var(--w) * calc(1.15 * var(--u)) / 25); }
+.joy .sc-thing .ksc { width: min(100%, calc(calc(37 * var(--u)) * var(--arn, 1))); height: auto; filter: none; }
+/* its shadow is a picture of one: a filter would be worked out again on every frame it plays */
+.joy .sc-thing::before { content: ""; position: absolute; left: 6%; right: 2%; top: 12%; bottom: -7%; background: radial-gradient(50% 50% at 50% 56%, rgb(60 35 12 / 0.26), rgb(60 35 12 / 0.1) 56%, transparent); }
+.joy .sc-thing.is-ticket::before { content: none; }
+.joy .sc-thing > * { position: relative; }
+.joy .sc-thing.is-ticket { width: calc(var(--w) * calc(1.18 * var(--u))); --ks-size: calc(var(--w) * calc(1.18 * var(--u)) / 25); }
+.joy .sc-title { display: grid; justify-items: center; gap: calc(0.8 * var(--u)); }
+.joy .sc-label { padding: calc(0.8 * var(--u)) calc(4 * var(--u)) calc(1.6 * var(--u)); background: #fffdf6; font: 700 calc(7.6 * var(--u))/0.98 var(--hand); text-align: center; color: #24303a; text-wrap: balance; }
+.joy .sc-label.is-long { font-size: calc(5.7 * var(--u)); }
+.joy .sc-hearts { font-size: calc(4.2 * var(--u)); line-height: 1; letter-spacing: 0.1em; color: #b3261e; }
+.joy .sc-note { padding: calc(3 * var(--u)) calc(3.4 * var(--u)) calc(3.6 * var(--u)); font: 400 calc(4.9 * var(--u))/1.12 var(--note); color: #1d4f91; box-shadow: 0 1px 2px rgb(52 32 14 / 0.26), 0 6px 8px -4px rgb(52 32 14 / 0.4); }
+.joy .sc-says { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; overflow-wrap: anywhere; }
+.joy .sc-note.is-sticky { background: linear-gradient(170deg, #fbeb9f, #f6df7c); }
+.joy .sc-note.is-scrap { background: repeating-linear-gradient(transparent 0 calc(5.3 * var(--u)), rgb(80 120 170 / 0.28) calc(5.3 * var(--u)) calc(calc(5.3 * var(--u)) + 1px)), #fffef9; }
+.joy .sc-note.is-tag { padding-left: calc(8 * var(--u)); background: radial-gradient(circle at calc(4 * var(--u)) 50%, #f5ecda calc(1.1 * var(--u)), #a07a4d calc(1.1 * var(--u)) calc(1.6 * var(--u)), transparent calc(1.7 * var(--u))), #e0bf92; color: #3a2614; clip-path: polygon(6% 0, 100% 0, 100% 100%, 6% 100%, 0 72%, 0 28%); }
+.joy .sc-till { display: grid; gap: calc(1 * var(--u)); padding: calc(4 * var(--u)) calc(2.4 * var(--u)) calc(4.4 * var(--u)); background: #fdfdfa; text-align: center; font: 400 calc(3.1 * var(--u))/1.15 "Space Mono", ui-monospace, monospace; }
+.joy .sc-receipt { filter: drop-shadow(0 1px 1px rgb(52 32 14 / 0.3)); }
+.joy .sc-till b { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.joy .sc-till span { border-top: 1px dashed #8b8478; padding-top: calc(1.2 * var(--u)); }
+.joy .sc-till strong { font-size: calc(4.1 * var(--u)); }
+.joy .sc-stamp { opacity: 0.74; }
+.joy .sc-stamp svg { width: 100%; height: auto; }
+.joy .sc-hit { position: absolute; inset: 4% 5%; padding: 0; border: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.joy .sc-hit:focus-visible { outline: 3px solid #1f4b57; border-radius: 8px; }
+
+/* a month's name, in our letter stickers on a torn scrap */
+.joy .sc-name { position: absolute; left: 50%; top: 3.5%; translate: -52% 0; rotate: -2.4deg; filter: drop-shadow(0 1px 1px rgb(52 32 14 / 0.3)) drop-shadow(0 5px 7px rgb(52 32 14 / 0.16)); }
+.joy .sc-patch { display: grid; justify-items: center; gap: calc(1.6 * var(--u)); padding: calc(5.6 * var(--u)) calc(6.5 * var(--u)) calc(6 * var(--u)); background: #e4d5b8; }
+.joy .sc-name .m-stickers { gap: calc(0.8 * var(--u)); padding: 0; }
+.joy .sc-name .m-stickers span { width: min(calc(9.6 * var(--u)), calc(calc(70 * var(--u)) / var(--n))); font-size: min(calc(5.4 * var(--u)), calc(calc(40 * var(--u)) / var(--n))); }
+
+.joy .sc-empty { position: absolute; left: 8%; right: 8%; top: 42%; display: grid; justify-items: center; text-align: center; rotate: -3deg; font: 700 calc(11 * var(--u))/1 var(--hand); color: #4a3424; }
+.joy .sc-empty p { margin: 0; }
+.joy .sc-empty a { display: inline-flex; align-items: center; min-height: 48px; margin-top: 18px; padding: 0 26px; rotate: 3deg; border-radius: 999px; background: #a8321f; color: #fff6ea; text-decoration: none; font: 400 1.1rem/1 var(--font-hand); }
+
+/* ── tabs: strips of washi, one a page ── */
+.joy .bk-tabs { position: relative; z-index: 5; display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0 0 18px; }
+.joy .bk-tabs ol { list-style: none; display: flex; gap: 6px; min-width: 0; margin: 0; padding: 6px 2px; overflow-x: auto; scrollbar-width: none; }
+.joy .bk-tab { min-width: 52px; min-height: 44px; padding: 0 16px; border: 0; white-space: nowrap; cursor: pointer; color: #2b1d12; font: 400 1.25rem/1 var(--font-hand); clip-path: polygon(0% 0%, 100% 0%, 97% 25%, 100% 50%, 97% 75%, 100% 100%, 0% 100%, 3% 75%, 0% 50%, 3% 25%); background: #eee6d3; transition: translate 180ms ease; }
+.joy .bk-tabs li:nth-child(4n + 2) .bk-tab { background: #f0bdb7 repeating-linear-gradient(45deg, rgb(255 255 255 / 0.45) 0 5px, transparent 5px 11px); }
+.joy .bk-tabs li:nth-child(4n + 3) .bk-tab { background: #b9d3e8 radial-gradient(rgb(255 255 255 / 0.8) 2px, transparent 2.5px) 0 0 / 10px 10px; }
+.joy .bk-tabs li:nth-child(4n) .bk-tab { background: #c4d8a9 linear-gradient(rgb(255 255 255 / 0.5) 1px, transparent 1px) 0 0 / 7px 7px; }
+.joy .bk-tab:hover { translate: 0 -2px; }
+.joy .bk-tab[aria-current="page"] { translate: 0 -5px; box-shadow: inset 0 -5px 0 #a8321f; }
+.joy .bk-tab:focus-visible { outline: 3px solid var(--stamp); outline-offset: -4px; }
+.joy .bk-step { flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--ink); cursor: pointer; }
+.joy .bk-step:disabled { opacity: 0.28; cursor: default; }
+.joy .bk-step:focus-visible { outline: 2px solid var(--stamp); }
+.joy .bk-foot { position: relative; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 22px; margin-top: 6px; color: var(--ink-soft); font: 400 1.0625rem/1.3 var(--font-hand); text-align: center; }
+.joy .bk-foot p { margin: 0; }
+.joy .bk-foot a { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; color: var(--ink); }
+
+/* ── a date in the hand ── */
+.joy .bh { width: min(94vw, 760px); max-width: none; max-height: 92dvh; margin: auto; padding: 0; border: 0; overflow: auto; background: none; color: #24303a; perspective: 1400px; }
+.joy .bh::backdrop { background: rgb(18 10 6 / 0.74); }
+.joy .bh[open]::backdrop { animation: show-in 260ms ease both; }
+.joy .bh-in { position: relative; display: grid; gap: 18px; padding: 28px 22px 26px; border-radius: 6px; background: #f8f3e8 radial-gradient(rgb(90 70 45 / 0.3) 1px, transparent 1.4px) 0 0 / 20px 20px; }
+.joy .bh[open] .bh-in { animation: bh-lift 620ms cubic-bezier(0.2, 1.25, 0.35, 1) both; transform-origin: 50% 100%; }
+@keyframes bh-lift { from { transform: translateY(18vh) rotateX(-58deg) scale(0.6); opacity: 0; } 40% { opacity: 1; } }
+.joy .bh-close { position: absolute; z-index: 8; top: 8px; right: 8px; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 50%; background: #24303a; color: #fff; cursor: pointer; }
+.joy .bh-table { display: grid; align-items: center; justify-items: center; gap: 12px; }
+.joy .bh-table.has-photo { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.joy .bh-photo { position: relative; width: min(100%, 270px); padding: 11px 11px 36px; border: 0; background: #fdfcf8; rotate: -3deg; cursor: zoom-in; box-shadow: 0 1px 2px rgb(52 32 14 / 0.3), 0 14px 22px rgb(52 32 14 / 0.24); }
+.joy .bh-photo img { width: 100%; height: auto; aspect-ratio: 4 / 5; object-fit: cover; }
+.joy .bh-photo .y-tape { background: rgb(176 206 230 / 0.92) radial-gradient(rgb(255 255 255 / 0.85) 2px, transparent 2.5px) 0 0 / 10px 10px; }
+.joy .bh-count { position: absolute; left: 0; right: 0; bottom: 9px; font: 400 1.125rem/1 var(--font-hand); color: #4b5560; }
+.joy .bh-thing { width: min(100%, 300px, calc(38dvh * var(--arn, 1))); --ks-size: clamp(7.5px, 1.9vw, 13px); }
+.joy .bh-table:not(.has-photo) .bh-thing { --ks-size: 12px; }
+.joy .bh-more { list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 0; padding: 0; }
+.joy .bh-more button { display: block; padding: 5px 5px 12px; border: 0; background: #fdfcf8; cursor: zoom-in; box-shadow: 0 1px 2px rgb(52 32 14 / 0.3), 0 6px 9px -2px rgb(52 32 14 / 0.26); }
+.joy .bh-more li:nth-child(odd) { rotate: -2.5deg; }
+.joy .bh-more li:nth-child(even) { rotate: 2deg; }
+.joy .bh-more img { display: block; width: clamp(54px, 15vw, 84px); height: auto; aspect-ratio: 1; object-fit: cover; }
+.joy .bh-more button:focus-visible { outline: 3px solid #1f4b57; outline-offset: 2px; }
+.joy .bh-words { display: grid; justify-items: center; gap: 8px; text-align: center; }
+.joy .bh-words h2 { font: 400 clamp(1.6rem, 6vw, 2.3rem)/1.06 var(--font-display); }
+.joy .bh-words p { margin: 0; }
+.joy .bh-when { font: 400 1.25rem/1.2 var(--font-hand); color: #4b5560; }
+.joy .bh-stars { font-size: 1.5rem; line-height: 1; letter-spacing: 0.1em; color: #b3261e; }
+.joy .bh-note { max-width: 34ch; font: 400 1.4rem/1.2 var(--font-hand); color: #1d4f91; rotate: -1deg; }
+.joy .bh-hint { font: 400 1rem/1.2 var(--font-ui); color: #4b5560; }
+.joy .bh-link { display: inline-flex; align-items: center; min-height: 44px; color: #24303a; font: 600 1rem/1 var(--font-ui); }
+
+/* ── our museum: real shelves. useEye.ts moves the eye, so a plank shows its top or its underside as you scroll ── */
+.joy .y-keepsakes[data-room] { perspective: 900px; gap: 54px 22px; }
+.joy .y-keepsakes[data-room] li,
+.joy .y-keepsakes[data-room] a { transform-style: preserve-3d; }
+.joy .y-keepsakes[data-room] a { gap: 0; }
+.joy .y-keepsakes[data-room] :is(.ksc, .ks) { filter: none; }
+.joy .y-keepsakes[data-room] .y-vitrine { rotate: none; border-bottom: 0; padding-bottom: 0; transform: translateZ(26px); }
+.joy .y-plank { position: relative; display: block; justify-self: stretch; height: 13px; margin: 0 -8px; transform-style: preserve-3d; transform: translateZ(56px); background: linear-gradient(#c08a55, #a06b3b); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35); }
+.joy .y-plank::before,
+.joy .y-plank::after { content: ""; position: absolute; left: 0; right: 0; height: 56px; background: repeating-linear-gradient(91deg, rgb(90 50 20 / 0.12) 0 2px, transparent 2px 13px), #d5a26c; }
+.joy .y-plank::before { bottom: 100%; transform-origin: 50% 100%; transform: rotateX(90deg); background-color: #dcae7b; }
+.joy .y-plank::after { top: 100%; transform-origin: 50% 0; transform: rotateX(-90deg); background-color: #7d5029; }
+.joy .y-keepsakes[data-room] a::after { content: ""; display: block; justify-self: stretch; order: 3; height: 26px; margin: 0 6px -26px; background: linear-gradient(rgb(50 30 10 / 0.26), transparent); }
+.joy .y-keepsakes[data-room] .y-placard { order: 4; align-content: center; min-height: 66px; margin-top: 12px; transform: translateZ(8px); }
+
+/* ── the photo wall: prints hang from their tape and swing as the page moves ── */
+.joy .y-photos[data-room] { perspective: 1000px; --swing: 0; }
+.joy .y-photos[data-room] .y-polaroid { transform-style: preserve-3d; }
+.joy .y-photos[data-room] .y-polaroid figure { transform-origin: 50% 0; transform: translateZ(calc(6px + var(--r, 2) * 7px)) rotateX(calc(var(--swing) * (0.7 + var(--r, 2) * 0.22) * 1deg - 2deg)) rotateZ(calc((var(--r, 2) - 2) * 1.4deg)); box-shadow: 0 1px 2px rgb(52 32 14 / 0.26), 0 16px 18px -8px rgb(52 32 14 / 0.3); transition: scale 260ms ease; }
+@media (hover: hover) {
+  .joy .y-photos[data-room] .y-polaroid figure:hover { scale: 1.04; }
+}

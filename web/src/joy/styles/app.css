@@ -36,13 +36,6 @@
 .joy .top nav a[aria-current="page"]::after {
   transform: scaleX(1);
 }
-.joy .nav-middle-link {
-  gap: 6px;
-}
-.joy .nav-middle-link svg {
-  width: 22px;
-  height: 11px;
-}
 /* the phone tab bar is fixed to the bottom: keep the toast above it */
 .joy .toast-region {
   bottom: calc(max(16px, env(safe-area-inset-bottom)) + 5.5rem);
@@ -160,7 +153,7 @@
   min-height: 1.2em;
 }
 .joy .set-err {
-  color: var(--stamp);
+  color: hsl(var(--accent-red));
   font-weight: 600;
 }
 .joy .settle-big {
@@ -184,7 +177,7 @@
 }
 .joy .settle-list .btn {
   padding: 4px 12px;
-  min-height: 0;
+  min-height: 44px;
   font-size: var(--step--1);
   flex: 0 0 auto;
 }
@@ -225,20 +218,20 @@
   justify-content: center;
 }
 .joy .loading {
-  padding: 40px 0;
-  text-align: center;
-  color: var(--ink-soft);
-}
-.joy .placeholder-page {
-  padding-top: 24px;
   display: grid;
-  gap: 10px;
+  min-height: 60vh;
+  place-items: center;
+  /* A page that opens at once never flashes it. */
+  animation: skeleton-in 0.25s ease 0.18s both;
 }
-.joy .placeholder-page h1 {
-  font-size: var(--step-3);
-}
-.joy .status-line {
-  min-height: 1.4em;
+.joy .jar-outline {
+  width: 96px;
+  fill: none;
+  stroke: var(--ink-soft);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.45;
 }
 .joy .top .wordmark {
   display: none;

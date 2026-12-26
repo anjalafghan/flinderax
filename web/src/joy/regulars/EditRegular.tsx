@@ -10,10 +10,8 @@ const DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 /** Change a regular's name, place, link, days and usual spend. Nights already stamped stay as they are. */
 export function EditRegular({
   regular,
-  onDone,
 }: {
   regular: SpreadView;
-  onDone: () => void;
 }) {
   const qc = useQueryClient();
   const { busy, run } = useBusy();
@@ -25,6 +23,7 @@ export function EditRegular({
   const [maps, setMaps] = useState(regular.maps_url);
   const [picked, setPicked] = useState<number[]>(regular.day_values);
   const [cost, setCost] = useState(regular.usual_raw);
+  const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
 
   const submit = (e: React.FormEvent) => {
@@ -51,7 +50,7 @@ export function EditRegular({
           }),
           qc.invalidateQueries({ queryKey: regKeys.list }),
         ]);
-        onDone();
+        setSaved(true);
       } catch (err) {
         setError(apiMessage(err));
       }
@@ -62,6 +61,7 @@ export function EditRegular({
     <form
       className="rl-form"
       onSubmit={submit}
+      onChange={() => setSaved(false)}
       noValidate
       aria-labelledby="edit-reg-h"
     >
@@ -141,10 +141,19 @@ export function EditRegular({
           className="btn btn-quiet"
           type="button"
           disabled={busy}
-          onClick={onDone}
+          onClick={() => {
+            setTitle(regular.title);
+            setPlace(regular.place);
+            setMaps(regular.maps_url);
+            setPicked(regular.day_values);
+            setCost(regular.usual_raw);
+            setError("");
+            setSaved(false);
+          }}
         >
-          Cancel
+          Reset
         </button>
+        {saved && <span role="status">Saved</span>}
       </div>
     </form>
   );

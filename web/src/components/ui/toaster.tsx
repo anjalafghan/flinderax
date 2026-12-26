@@ -21,13 +21,13 @@ export function Toaster() {
             <div
               key={t.id}
               role={t.kind === "error" ? "alert" : "status"}
-              className="surface-enter material pointer-events-auto flex max-w-md items-center gap-3 rounded-xl py-2.5 pl-4 pr-2 shadow-[0_10px_30px_-12px_rgb(0_0_0/0.25)]"
+              className="surface-enter material pointer-events-auto flex w-fit max-w-full items-center sm:max-w-md gap-3 rounded-xl py-2.5 pl-4 pr-2 shadow-[0_10px_30px_-12px_rgb(0_0_0/0.25)]"
             >
               <button
                 type="button"
                 onClick={() => dismiss(t.id)}
                 aria-label={`${t.title}. Dismiss`}
-                className="flex min-w-0 flex-1 items-start gap-2.5 py-0.5 text-left"
+                className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 py-0.5 text-left"
               >
                 {Icon && <Icon className={cn("mt-px size-[18px] shrink-0", TONE[t.kind])} aria-hidden />}
                 <span className="min-w-0">
@@ -44,7 +44,7 @@ export function Toaster() {
                     dismiss(t.id);
                     t.action!.onClick();
                   }}
-                  className="shrink-0 rounded-full bg-fill px-3.5 py-1.5 text-[15px] font-semibold text-tint"
+                  className="min-h-11 shrink-0 rounded-full bg-fill px-3.5 py-1.5 text-[15px] font-semibold text-tint"
                 >
                   {t.action.label}
                 </button>

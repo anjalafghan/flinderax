@@ -1,5 +1,11 @@
+// Generated from the Dates API structs (T4); `BudgetState` is `joy::api::BudgetView`.
+import type { Made } from "../keepsakes/scene-types";
+
+import type { BudgetView, PastMonth, Rollover } from "@/services/generated";
+export type { PastMonth, Rollover };
+export type BudgetState = BudgetView;
+
 // The JSON of GET /api/dates/kept (src/joy/api/history.rs) and POST /api/dates/history/when.
-import type { Opt } from "../api";
 
 export interface Cab {
   name: string;
@@ -35,6 +41,8 @@ export interface KeptView {
   photo_url: string | null;
   /** Every photo: the main one first (the cover), then oldest first. */
   photos: KeptPhoto[];
+  /** The 3D keepsake made for this date. */
+  made?: Made;
   /** Room for more photos on this date. */
   can_add_photo: boolean;
   /** The bank payments you linked as what this date cost (yours only; their sum is the cost). */
@@ -65,46 +73,7 @@ export interface SkippedView {
   day_label: string;
 }
 
-export interface Rollover {
-  month: string;
-  spent: string;
-  budget: string;
-  left: string;
-}
 
-export interface BudgetState {
-  spent: string;
-  budget: string;
-  budget_raw: string;
-  pct: number;
-  over: boolean;
-  carry_note: string;
-  rollover: Rollover | null;
-}
-
-export interface Goal {
-  title: string;
-  cost: string;
-  pct: number;
-  to_go: string;
-  ready: boolean;
-}
-
-export interface SavingLine {
-  id: number;
-  amount: string;
-  note: string;
-  on: string;
-  removable: boolean;
-}
-
-export interface SavingsState {
-  saved: string;
-  saved_raw: number;
-  goal: Goal | null;
-  choices: Opt[];
-  recent: SavingLine[];
-}
 
 export interface OtherSpend {
   id: number;
@@ -113,11 +82,6 @@ export interface OtherSpend {
   on: string;
 }
 
-export interface PastMonth {
-  label: string;
-  spent: string;
-  budget: string;
-}
 
 export interface HistoryView {
   months: Month[];
@@ -129,7 +93,6 @@ export interface HistoryView {
   cost_insight: string;
   past: PastMonth[];
   other_spend: OtherSpend[];
-  savings: SavingsState;
 }
 
 export interface PlannedView {

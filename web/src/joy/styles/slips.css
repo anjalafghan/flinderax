@@ -430,9 +430,6 @@
     align-items: center;
     margin: 0 0 -4px;
   }
-  .takeout {
-    margin: 0;
-  }
   .plan-btn {
     -webkit-appearance: none;
     appearance: none;
@@ -441,7 +438,7 @@
     padding: 0 10px;
     font: 600 0.8125rem/1 var(--font-ui);
     letter-spacing: 0.01em;
-    color: var(--stamp);
+    color: var(--stamp-word);
     background: none;
     border: 0;
     border-radius: 999px;
@@ -495,9 +492,6 @@
   .slip {
     animation: slip-settle var(--t-medium) var(--ease-spring) backwards;
     animation-delay: calc(min(var(--i), 10) * 32ms + 60ms);
-  }
-  .no-settle .slip {
-    animation: none;
   }
   /* taken out: the slip lifts off the table */
   .slip.leaving {
@@ -587,9 +581,8 @@
     border-radius: 6px;
     border: 1px solid var(--rule);
   }
-  .drawer > summary {
-    list-style: none;
-    cursor: pointer;
+  .drawer > h2 {
+    margin: 0;
     min-height: 56px;
     padding: 0 16px;
     display: flex;
@@ -599,21 +592,10 @@
     color: var(--ink);
     border-radius: 6px;
   }
-  .drawer > summary::-webkit-details-marker {
-    display: none;
-  }
   .drawer-n {
     font-weight: 500;
     font-size: var(--step--1);
     color: var(--ink-soft);
-  }
-  .drawer .chev {
-    margin-left: auto;
-    transition: transform var(--t-small) var(--ease-out);
-    color: var(--ink-soft);
-  }
-  .drawer[open] .chev {
-    transform: rotate(180deg);
   }
   .drawer-ico {
     color: var(--ink-soft);
@@ -853,7 +835,7 @@
     box-shadow: var(--shadow-slip);
   }
   .kind-error svg {
-    color: var(--stamp);
+    color: var(--stamp-word);
     flex: none;
     margin-top: 2px;
   }
@@ -953,26 +935,6 @@
     transform: rotate(-2deg);
   }
   .paper-slip.folding {
-    transform-origin: 50% 100%;
-    animation: slip-fold-drop 380ms var(--ease-in-out) forwards;
-  }
-  .ghost-slip {
-    position: fixed;
-    z-index: 50;
-    pointer-events: none;
-    padding: 10px 14px;
-    max-width: min(320px, calc(100vw - 32px));
-    background: var(--slip);
-    color: var(--ink);
-    box-shadow: var(--shadow-slip);
-    border-radius: 2px 3px 2px 4px;
-    font-family: var(--font-display);
-    font-variation-settings:
-      "SOFT" 100,
-      "opsz" 28;
-    font-size: 1.1rem;
-    line-height: 1.2;
-    border-top: 4px solid var(--tint);
     transform-origin: 50% 100%;
     animation: slip-fold-drop 380ms var(--ease-in-out) forwards;
   }
@@ -1192,6 +1154,28 @@
     font: 600 var(--step--1)/1.3 var(--font-ui);
     color: var(--ink);
   }
+  .add-more > summary {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 2px 10px;
+    padding: 10px 14px;
+    list-style: none;
+    cursor: pointer;
+    font: 600 var(--step--1)/1.3 var(--font-ui);
+    color: var(--ink);
+    border: 1px dashed var(--rule);
+    border-radius: 6px;
+  }
+  .add-more > summary::-webkit-details-marker {
+    display: none;
+  }
+  .add-more-body {
+    display: grid;
+    gap: 24px;
+    padding-top: 24px;
+  }
   .more-details > summary::-webkit-details-marker {
     display: none;
   }
@@ -1333,6 +1317,38 @@
     background: var(--slip);
     overscroll-behavior: contain;
   }
+  .pair-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 10px 0;
+    padding: 0;
+    list-style: none;
+  }
+  button.pair-opt {
+    width: 100%;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: inherit;
+    text-align: left;
+  }
+  .slip-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .slip-filters select {
+    flex: 1 1 130px;
+    min-height: 44px;
+    padding: 0 12px;
+    font: 500 var(--step--1)/1.4 var(--font-ui);
+    color: var(--ink);
+    background: var(--slip);
+    border: 1.5px solid var(--rule);
+    border-radius: 999px;
+  }
   .pair-opt {
     display: flex;
     align-items: center;
@@ -1366,21 +1382,6 @@
     color: var(--ink-soft);
     position: relative;
     z-index: 1;
-  }
-  .slip-veto {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px 12px;
-    margin: 6px 0 0;
-    font-size: var(--step--1);
-    color: var(--ink);
-    font-style: italic;
-    position: relative;
-    z-index: 1;
-  }
-  .slip-veto form {
-    display: inline;
   }
   .sub-legend {
     font-size: var(--step--1);
@@ -1435,13 +1436,84 @@
 }
 /* ── phones ─────────────────────────────────────────────────── */
 .joy .p-slips {
-  /* the mark buttons sit on the slip; lift them over the slip-wide link, like .slip-extra */
-  .slip-want {
-    position: relative;
-    z-index: 2;
+  /* The whole slip opens it: only what is itself a link or button sits above the title's overlay. */
+  .slip-closed,
+  .slip-extra {
+    pointer-events: none;
   }
-  /* One column on a phone: the marks get the whole width (one row, not three), and
-     Plan it / Take out sit on their own row at the bottom right. */
+  .slip-closed a {
+    pointer-events: auto;
+  }
+  .slips-more {
+    margin: 20px 0 0;
+    text-align: center;
+  }
+  .filter-btn,
+  .filter-clear {
+    display: none;
+  }
+  .group-row {
+    display: contents;
+  }
+  @media (max-width: 767px) {
+    .group-row {
+      display: flex;
+    }
+    .group-index ul {
+      flex-wrap: nowrap;
+      width: max-content;
+      padding: 4px 2px;
+    }
+    .group-index a {
+      white-space: nowrap;
+    }
+    .search-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 4px 8px;
+    }
+    .search-input {
+      flex: 1 1 0;
+      width: auto;
+      min-width: 0;
+      font-size: 16px;
+    }
+    .filter-btn {
+      display: inline-flex;
+      align-items: center;
+      flex: none;
+      min-height: 46px;
+      padding: 0 16px;
+    }
+    .filter-clear {
+      display: block;
+      min-height: 44px;
+      padding: 0 10px;
+      border: 0;
+      background: none;
+      font: 600 var(--step--1)/1 var(--font-ui);
+      color: var(--ink);
+      text-decoration: underline;
+      text-underline-offset: 4px;
+    }
+    .slip-filters:not(.open) {
+      display: none;
+    }
+    .slip-filters select {
+      font-size: 16px;
+    }
+    .slip-closed a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+    }
+    .slips-head {
+      margin: 8px 0 12px;
+    }
+  }
+  /* One column on a phone: Plan it / Take out sit on their own row at the bottom right. */
   @media (max-width: 599px) {
     .slip {
       grid-template-columns: minmax(0, 1fr);
@@ -1450,10 +1522,8 @@
       grid-column: 1;
       grid-row: auto;
       justify-content: flex-end;
+      justify-self: end;
       margin: 2px -2px -6px 0;
-    }
-    .slip-want .btn-why {
-      min-height: 40px;
     }
   }
   /* The app's tab bar is fixed at the bottom of a phone (62px tall, 0.75rem or the safe area

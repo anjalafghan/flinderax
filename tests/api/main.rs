@@ -1,25 +1,25 @@
 //! The API test suite, as one test binary: one link and one launch instead of one per file.
-//! Each file is a module; shared harness in `common`. Add new API tests as a module here.
-//!
-//! Two files stay binaries of their own because they change process-wide state:
-//! `tests/backup_restore.rs` points `JOY_PHOTOS_DIR` and `BACKUP_DIR` at folders of its own, and
-//! `tests/log_privacy.rs` captures logs, which other threads' requests would disturb (tracing caches
-//! per call site, process-wide, whether anyone listens).
+//! Each area is a module; the shared harness is `common`. Add new API tests as a module here.
 
 mod common;
 
-mod api_tokens;
-mod auth_integration;
-mod dates_api;
-mod dates_kept;
-mod dates_pages_golden;
-mod dates_regulars;
-mod dates_sealed;
+mod auth;
+mod health;
+mod health_marks;
+mod housekeeping;
+mod instants;
+mod ingest;
+mod jar;
 mod lifecycle;
-mod money_wiring;
-mod paseto_compat;
-mod sms_fixtures;
-mod sms_parse_golden;
-mod wedding;
+mod money;
+mod push;
+mod people;
 mod read_routes;
+mod reminders;
+mod review;
 mod route_contract;
+mod schema;
+mod today;
+mod server_errors;
+mod tokens;
+mod week;

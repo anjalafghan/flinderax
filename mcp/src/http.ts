@@ -8,7 +8,7 @@ const baseUrl = (process.env.JOY_URL ?? "https://joy.fly.dev").replace(/\/+$/, "
 const hosts = (process.env.JOY_MCP_HOSTS ?? "localhost,127.0.0.1")
   .split(",").map((x) => x.trim()).filter(Boolean);
 
-// Joy starts this server itself (src/mcp_proxy.rs), and it calls Joy back on loopback, so plain
+// Joy starts this server itself (src/http/mcp_proxy.rs), and it calls Joy back on loopback, so plain
 // HTTP to 127.0.0.1 never leaves the machine. Anything else must be HTTPS in production.
 const loopback = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(baseUrl);
 if (!/^https:\/\//.test(baseUrl) && !loopback && process.env.NODE_ENV === "production") {

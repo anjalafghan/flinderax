@@ -3,7 +3,7 @@ import type { Invite } from "../api";
 
 /** What to send: a line a partner can follow from a message alone. */
 function shareText(code: string): string {
-  return `Join our jar on joy: sign up, open People, then Us, tap Join with a code and enter ${code}`;
+  return `Join our jar on joy: sign up, open Us, tap Join with a code and enter ${code}`;
 }
 
 /** "Send this code to your partner: XXXX-XXXX (valid 7 days)" with Share and Copy buttons. */

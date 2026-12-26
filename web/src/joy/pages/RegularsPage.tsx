@@ -1,3 +1,4 @@
+import { JarLoading } from "../components/JarLoading";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -19,11 +20,10 @@ import "../regulars/regulars.css";
 
 export default function RegularsPage() {
   const q = useQuery({ queryKey: regKeys.list, queryFn: getRegulars });
+  const [adding, setAdding] = useState(false);
   if (q.isPending)
     return (
-      <p className="loading" role="status">
-        Opening our regular nights…
-      </p>
+      <JarLoading>Opening our regular nights…</JarLoading>
     );
   if (q.isError) {
     return (
@@ -50,7 +50,7 @@ export default function RegularsPage() {
       </header>
 
       {items.length === 0 ? (
-        <p className="rs-empty">No regulars yet. Add the first one below.</p>
+        <p className="rs-empty">No regulars yet.</p>
       ) : (
         <ul className="rl-wallet">
           {items.map((i) => (
@@ -74,7 +74,10 @@ export default function RegularsPage() {
 
       {stopped.length > 0 && <StoppedList stopped={stopped} />}
 
-      <AddForm days={days} />
+      <button type="button" className="btn" aria-expanded={adding} onClick={() => setAdding(!adding)}>
+        {adding ? "Close" : "+ Add a regular"}
+      </button>
+      {adding && <AddForm days={days} />}
     </>
   );
 }

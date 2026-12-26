@@ -1,13 +1,17 @@
 // Our museum: every keepsake in the jar in one place. What we've kept is on display, in its case,
 // with its photo tucked behind and our note on the placard; everything else waits as a grey shape,
 // still in the jar, so you can see what each slip will bring home.
-import { useMemo } from "react";
+import { MoreList } from "../components/MoreList";
+import { JarLoading } from "../components/JarLoading";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { getSlips, keys } from "../api";
+import { norm } from "../slips";
 import { getKept, keptKey } from "../kept/api";
-import { isoToday } from "../kept/helpers";
+import { todayIst } from "@/utils/day";
 import type { KeptView } from "../kept/types";
+import { printOf } from "../photo";
 import { errText } from "../components/useBusy";
 import {
   SceneArt,
@@ -15,6 +19,8 @@ import {
   TuckedPrint,
   type SceneDef,
 } from "../keepsakes/Scene";
+import { GalleryWalk } from "../keepsakes/GalleryWalk";
+import { keepsakeOf } from "../keepsakes/made";
 import { sceneFor, visitsOf } from "../keepsakes/scene-find";
 import { isSeen, markSeen } from "../keepsakes/seen";
 import "../kept/kept.css";
@@ -31,14 +37,14 @@ export default function MuseumPage() {
   const { display, plain } = useMemo(() => {
     const done = (kept.data?.months ?? [])
       .flatMap((m) => m.items)
-      .filter((h) => !h.sealed && h.day && h.day <= isoToday());
+      .filter((h) => !h.sealed && h.day && h.day <= todayIst());
     const visits = visitsOf(done);
     const display: Piece[] = [];
     let plain = 0;
     for (const h of [...done].sort(
       (a, b) => b.day.localeCompare(a.day) || b.id - a.id,
     )) {
-      const scene = sceneFor(h.title, visits.get(h.id));
+      const scene = keepsakeOf(h.made, h.title, visits.get(h.id));
       if (scene) display.push({ h, scene });
       else plain += 1;
     }
@@ -59,12 +65,21 @@ export default function MuseumPage() {
     [slips.data],
   );
   const waiting = jar.reduce((n, g) => n + g.items.length, 0);
+  // Spread over the whole jar, so the last room of the gallery shows how different they are.
+  const shapes = useMemo(() => {
+    const all = jar.flatMap((g) => g.items.map((x) => x.scene!));
+    return Array.from({ length: Math.min(9, all.length) }, (_, i) => all[Math.floor((i * all.length) / Math.min(9, all.length))]!);
+  }, [jar]);
+  const [query, setQuery] = useState("");
+  const [walking, setWalking] = useState(false);
+  const q = norm(query).trim();
+  const has = (...words: string[]) => norm(words.join(" ")).includes(q);
+  const onShow = display.filter(({ h, scene }) => has(h.title, scene.name));
+  const inJar = jar.map((g) => ({ ...g, items: g.items.filter(({ a, scene }) => has(a.title, scene!.name)) })).filter((g) => g.items.length > 0);
 
   if (kept.isPending || slips.isPending)
     return (
-      <p className="loading" role="status">
-        Unlocking the museum…
-      </p>
+      <JarLoading>Unlocking the museum…</JarLoading>
     );
   if (kept.isError || slips.isError) {
     return (
@@ -94,20 +109,19 @@ export default function MuseumPage() {
           <strong>{waiting}</strong> still in the jar
         </p>
         {total > 0 && (
-          <p
-            className="mu-shelf"
-            role="img"
-            aria-label={`${display.length} of ${total} keepsakes collected`}
-          >
-            {Array.from({ length: total }, (_, i) => (
-              <span
-                key={i}
-                className={i < display.length ? "is-in" : undefined}
-              />
-            ))}
-          </p>
+          <progress className="mu-bar" aria-label={`${display.length} of ${total} keepsakes collected`} value={display.length} max={total} />
         )}
+        {display.length > 0 && (
+          <button type="button" className="mu-walk" onClick={() => setWalking(true)}>
+            Walk the gallery
+          </button>
+        )}
+        {total > 0 && (
+          <input type="search" className="mu-search" aria-label="Search the museum" placeholder="Search keepsakes and dates" autoComplete="off" value={query} onChange={(e) => setQuery(e.target.value)} />
+        )}
+        {q && onShow.length === 0 && inJar.length === 0 && <p role="status">Nothing in the museum matches “{query.trim()}”.</p>}
       </header>
+      {walking && <GalleryWalk pieces={[...display].reverse()} waiting={shapes} left={waiting} onClose={() => setWalking(false)} />}
 
       <section className="mu-room" aria-labelledby="mu-display-h">
         <h2 id="mu-display-h" className="mu-h">
@@ -120,7 +134,7 @@ export default function MuseumPage() {
           </p>
         ) : (
           <ol className="mu-cases">
-            {display.map(({ h, scene }, i) => (
+            {onShow.map(({ h, scene }, i) => (
               <li
                 key={h.id}
                 className="mu-case"
@@ -135,7 +149,7 @@ export default function MuseumPage() {
                   {h.photo_url && (
                     <TuckedPrint
                       className="mu-print"
-                      src={h.photo_url}
+                      src={printOf(h.photo_url)}
                       alt={`Our photo from ${h.title}, ${h.day_label}`}
                     />
                   )}
@@ -150,7 +164,7 @@ export default function MuseumPage() {
                 <div className="mu-placard">
                   <p className="mu-pl-name">{scene.name}</p>
                   <p className="mu-pl-what">
-                    <Link to={`/joy/kept#k${h.id}`}>{h.title}</Link>,{" "}
+                    <Link to={`/joy/kept#k${h.id}`}>{h.title},</Link>{" "}
                     {h.day_label}
                     {h.rating ? (
                       <span
@@ -167,7 +181,7 @@ export default function MuseumPage() {
             ))}
           </ol>
         )}
-        {plain > 0 && (
+        {plain > 0 && !q && (
           <p className="mu-plain">
             …and {plain} more {plain === 1 ? "date" : "dates"} kept with a
             stamp, waiting for a keepsake of {plain === 1 ? "its" : "their"}{" "}
@@ -176,19 +190,21 @@ export default function MuseumPage() {
         )}
       </section>
 
-      {jar.length > 0 && (
+      {inJar.length > 0 && (
         <section className="mu-room mu-jar" aria-labelledby="mu-jar-h">
           <h2 id="mu-jar-h" className="mu-h">
             Still in the jar
           </h2>
           <p className="mu-sub">What each slip brings home, once we keep it.</p>
-          {jar.map((g) => (
+          {inJar.map((g) => (
             <div key={g.key} className="mu-group">
               <h3 className="mu-group-h">
                 {g.label} <span>{g.items.length}</span>
               </h3>
+              <MoreList items={g.items} first={6} what={g.label}>
+                {(some) => (
               <ul className="mu-ghosts">
-                {g.items.map(({ a, scene }) => (
+                {some.map(({ a, scene }) => (
                   <li key={a.id}>
                     <Link
                       to={`/joy/slips/${a.id}`}
@@ -200,6 +216,8 @@ export default function MuseumPage() {
                   </li>
                 ))}
               </ul>
+                )}
+              </MoreList>
             </div>
           ))}
         </section>

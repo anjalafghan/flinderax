@@ -13,22 +13,34 @@ const calls: string[] = [];
 const real = await import("@/joy/regulars/api");
 mock.module("@/joy/regulars/api", () => ({
   ...real,
-  setNightAmount: async (id: number, amount: string) => {
-    calls.push(`amount:${id}:${amount}`);
+  setNightAmount: async (id: number, amount: string, place?: string) => {
+    calls.push(
+      place === undefined
+        ? `amount:${id}:${amount}`
+        : `amount:${id}:${amount}:${place}`,
+    );
     return { ok: true, to: "/" };
   },
   deleteNight: async (id: number) => {
     calls.push(`delete:${id}`);
     return { ok: true, to: "/" };
   },
-  wentTo: async (id: number, body: { day: string; amount: string }) => {
-    calls.push(`went:${id}:${body.day}:${body.amount}`);
+  wentTo: async (
+    id: number,
+    body: { day: string; amount: string; place: string },
+  ) => {
+    calls.push(`went:${id}:${body.day}:${body.amount}:${body.place}`);
+    return { ok: true, to: "/" };
+  },
+  skipTo: async (id: number, body: { day: string }) => {
+    calls.push(`skip:${id}:${body.day}`);
     return { ok: true, to: "/" };
   },
 }));
 
 const { EditAmount } = await import("@/joy/regulars/EditAmount");
 const { PastNight } = await import("@/joy/regulars/PastNight");
+const { NightActions } = await import("@/joy/regulars/NightActions");
 const { RegularCard } = await import("@/joy/regulars/RegularCard");
 
 const wrap = (ui: React.ReactElement) =>
@@ -79,7 +91,30 @@ describe("logging a missed night", () => {
       target: { value: "2026-07-04" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Add to Kept" }));
-    await waitFor(() => expect(calls).toEqual(["went:3:2026-07-04:300"]));
+    await waitFor(() => expect(calls).toEqual(["went:3:2026-07-04:300:"]));
+  });
+
+  it("sends a place when it was somewhere else", async () => {
+    wrap(<PastNight regularId={3} usualRaw="300" />);
+    fireEvent.change(screen.getByLabelText("The day"), {
+      target: { value: "2026-07-04" },
+    });
+    fireEvent.change(screen.getByLabelText("Somewhere else?"), {
+      target: { value: " Pune " },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add to Kept" }));
+    await waitFor(() => expect(calls).toEqual(["went:3:2026-07-04:300:Pune"]));
+  });
+
+  it("\"We skipped it\" needs a day, then skips that day", async () => {
+    wrap(<PastNight regularId={3} usualRaw="300" />);
+    fireEvent.click(screen.getByRole("button", { name: "We skipped it" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Pick the day");
+    fireEvent.change(screen.getByLabelText("The day"), {
+      target: { value: "2026-07-04" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "We skipped it" }));
+    await waitFor(() => expect(calls).toEqual(["skip:3:2026-07-04"]));
   });
 
   it("Reset puts the form back", () => {
@@ -119,5 +154,39 @@ describe("undoing a night", () => {
     window.confirm = () => true;
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(calls).toEqual(["delete:9"]));
+  });
+});
+
+describe("a past night on the regular's page", () => {
+  it("edits the price and place of that night", async () => {
+    let changed = 0;
+    wrap(
+      <NightActions
+        visitId={5}
+        amount="₹1,200"
+        place="Pune"
+        onChange={() => changed++}
+      />,
+    );
+    const spent = screen.getByLabelText("Spent") as HTMLInputElement;
+    expect(spent.value).toBe("1200");
+    expect((screen.getByLabelText("Where") as HTMLInputElement).value).toBe(
+      "Pune",
+    );
+    fireEvent.change(screen.getByLabelText("Where"), { target: { value: "" } });
+    fireEvent.submit(spent.closest("form")!);
+    await waitFor(() => expect(changed).toBe(1));
+    expect(calls).toEqual(["amount:5:1200:"]);
+  });
+
+  it("removes it only after a yes", async () => {
+    let changed = 0;
+    window.confirm = () => true;
+    wrap(
+      <NightActions visitId={5} amount="₹300" place="" onChange={() => changed++} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Remove this night" }));
+    await waitFor(() => expect(calls).toEqual(["delete:5"]));
+    expect(changed).toBe(1);
   });
 });

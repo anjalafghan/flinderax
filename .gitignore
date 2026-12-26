@@ -1,5 +1,4 @@
 # Rust
-/target
 /target/
 **/*.rs.bk
 # Cargo.lock is committed: joy is an application, so builds (CI, Docker, release) use the same versions.
@@ -13,7 +12,6 @@ node_modules/
 
 # Web / Build
 web/dist/
-web/dist
 dist/
 build/
 .cache/
@@ -32,14 +30,21 @@ build/
 *.iml
 
 # SQLx offline query data is committed (the Docker build needs it)
-flinderax.db
-flinderax.db-shm
-flinderax.db-wal
 *.db
 
-e2e/.tmp/
+/e2e/.tmp/
 test-results/
 playwright-report/
 
 # Release logs (scripts/release.sh)
 /logs/
+
+# Local copy of production (scripts/pull-prod.sh)
+local-data/
+local-data
+
+# Open work list (names security items; the repo is public)
+OPEN_ITEMS.md
+
+# agent workspace scratch
+.superpowers/

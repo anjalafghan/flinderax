@@ -1,31 +1,37 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
-import { BrowserRouter } from "react-router-dom";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import App from "./App.tsx";
+import { AppRouter } from "@/motion/AppRouter";
 import { AuthProvider } from "@/context/AuthProvider";
 import { ThemeProvider } from "@/context/ThemeContext";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
+import { queryClient } from "@/services/queryClient";
+import { listenForLate } from "@/services/saved";
+import { getPlan, moneyKeys } from "@/money/api";
 import { sweepOfflineCopies } from "@/session";
+import { storageGet } from "@/utils/storage";
 import { tick } from "@/utils/motion";
+import { trackPageActivity } from "@/utils/pageActivity";
 
-// Data is fresh for 30 s: moving between pages reuses it instead of refetching on every mount.
-// Pages that need a different staleTime set their own.
-const queryClient = new QueryClient({
-  defaultOptions: { queries: { staleTime: 30_000 } },
-});
+// A saved copy shown on a slow line is replaced when the live answer lands.
+listenForLate(queryClient);
+
+// Today and Money start from the plan: ask for it now, not after the page's own code has arrived.
+if (storageGet("token") && ["/", "/money"].includes(window.location.pathname))
+  void queryClient.prefetchQuery({ queryKey: moneyKeys.plan, queryFn: getPlan, retry: 3 });
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
-        <BrowserRouter>
+        <AppRouter>
           <ThemeProvider defaultTheme="dark" storageKey="vite-ui-theme">
             <AuthProvider>
               <App />
             </AuthProvider>
           </ThemeProvider>
-        </BrowserRouter>
+        </AppRouter>
       </QueryClientProvider>
     </ErrorBoundary>
   </React.StrictMode>,
@@ -71,6 +77,9 @@ if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") {
     navigator.serviceWorker.register("/sw.js").catch(() => {});
   });
 }
+
+// Pause running CSS animations while the page is hidden.
+trackPageActivity();
 
 // A light tick under the finger when a button is pressed (phones only; skipped under reduced motion).
 document.addEventListener("pointerdown", (e) => {

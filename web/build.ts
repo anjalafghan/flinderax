@@ -1,4 +1,4 @@
-// Bun build for the web app. Output goes to web/dist, which the Rust server serves
+// Bun build for the new web app. Output goes to web/dist, which the Rust server serves
 // (STATIC_DIR) - there is no separate frontend server, in dev or in production.
 //
 //   bun build.ts           one-off production build (minified, console dropped, .br/.gz copies)
@@ -78,12 +78,12 @@ function joyFontsPlugin(): BunPlugin {
   };
 }
 
-/** Any shell font a stylesheet points at by /fonts/... is served as a file, not base64-inlined into the shell css. The app itself uses the system font. */
+/** Any shell font a stylesheet points at by /fonts/... or /joy-fonts/... is served as a file, not base64-inlined into the shell css. */
 function shellFontsPlugin(): BunPlugin {
   return {
     name: "shell-fonts",
     setup(build) {
-      build.onResolve({ filter: /^\/fonts\// }, ({ path: p }) => ({
+      build.onResolve({ filter: /^\/(joy-)?fonts\// }, ({ path: p }) => ({
         path: p,
         external: true,
       }));
@@ -236,12 +236,6 @@ async function build(): Promise<boolean> {
     return false;
   }
   await cp(path.join(root, "public"), outdir, { recursive: true });
-  // pdf.js reads statement PDFs in a worker. The CSP only allows workers from our own origin, so the
-  // worker file is served from the app, not a CDN. It is only fetched when someone uploads a PDF.
-  await copyFile(
-    Bun.resolveSync("pdfjs-dist/build/pdf.worker.min.mjs", root),
-    path.join(outdir, "pdf-worker.mjs"),
-  );
   await copyReferencedFonts(outdir);
   const indexPath = path.join(outdir, "index.html");
   // The install tags are added here, not written in index.html: the bundler would try to resolve

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   applyRelax,
+  budgetLabel,
   compact,
   EMPTY_FILTERS,
   filtersToForm,
@@ -9,7 +10,6 @@ import {
   stampDate,
   toggleSetting,
   toggleStart,
-  vetoForm,
 } from "./form";
 
 describe("form serialisation", () => {
@@ -79,8 +79,8 @@ describe("form serialisation", () => {
   });
 });
 
-describe("put back, veto and relax", () => {
-  // The server's `state` is the kept filters plus where the draw has got to, WITHOUT reroll/veto.
+describe("put back and relax", () => {
+  // The server's `state` is the kept filters plus where the draw has got to, WITHOUT reroll.
   const state = {
     when: "2026-11-05",
     budget: "1500",
@@ -105,17 +105,9 @@ describe("put back, veto and relax", () => {
       "not_my_thing",
     ]);
   });
-  test("veto is the state plus veto=1 and no reroll", () => {
-    expect(vetoForm({ ...state, reroll: "1" })).toEqual({
-      ...state,
-      veto: "1",
-    });
-    expect(vetoForm(state).reroll).toBeUndefined();
-  });
-  test("neither mutates the card's state", () => {
+  test("put back does not mutate the card's state", () => {
     const copy = structuredClone(state);
     putBackForm(state);
-    vetoForm(state);
     expect(state).toEqual(copy);
   });
   test("relaxing writes the loosened filters back into the sentence", () => {
@@ -143,5 +135,16 @@ describe("stamp date", () => {
   test("the server's date wins; otherwise today, as Joy stamps it", () => {
     expect(stampDate("14 · 10 · 2026")).toBe("14 · 10 · 2026");
     expect(stampDate("", new Date(2026, 10, 8))).toBe("08 · 11 · 2026");
+  });
+});
+
+describe("budgetLabel", () => {
+  // Says what the draw will read: an amount the server takes, else any budget (review m4).
+  test("an amount is shown as typed", () => {
+    expect(budgetLabel("1,500")).toBe("₹1,500");
+    expect(budgetLabel(" ₹ 2000.5 ")).toBe("₹2000.5");
+  });
+  test("blank, nought or not an amount is any budget", () => {
+    for (const t of ["", "  ", "0", "0.00", "abc", "12.345", "-500", "1.2.3", "₹"]) expect(budgetLabel(t)).toBe("Any budget");
   });
 });

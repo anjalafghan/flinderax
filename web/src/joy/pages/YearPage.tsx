@@ -1,19 +1,37 @@
-import { useEffect, useRef, useState } from "react";
-import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
+import { JarLoading } from "../components/JarLoading";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { getYear, getYearGo, yearKeys, type YearView } from "../year/api";
-import { Defs, Jar, Lights } from "../year/Decor";
-import { DuskArt } from "../year/BestPhoto";
+import { Defs } from "../year/Decor";
+import { Lights } from "../year/Lights";
+import { YearJar } from "../year/jar/YearJar";
+import { MusicButton } from "../year/music/MusicButton";
+import { jarShaken } from "../year/music/box";
+import { YearStory } from "../year/YearStory";
+import { BestNight, Cost, Doodles, KindsSec, Rhythm } from "../year/Album";
+import { Book, type PageDef } from "../year/book/Book";
+import { CoverArt } from "../year/book/CoverArt";
+import { Stuck } from "../year/book/Bits";
+import { Fit } from "../year/book/Fit";
+import { Held } from "../year/book/Held";
+import { BackCover, NextPage, ScrapPage } from "../year/book/ScrapPage";
+import { NAMES, hasMany, hasMoney, monthsOf, pagesOf, type Kept } from "../year/book/scrap";
+import { printOf, thumbOf } from "../photo";
+import { under, warm } from "../year/warm";
+import { useEye } from "../year/book/useEye";
+import { useWide } from "../year/book/useWide";
 import { PhotoViewer } from "../components/PhotoViewer";
 import { SharePanel } from "../year/SharePanel";
 import { MAX_PHOTOS } from "../year/layout";
-import { dealIn, dropSlips } from "../year/motion";
+import { burst } from "@/motion/fx";
+import { dealIn, stirLights } from "../year/motion";
 import { ApiError } from "../api";
 import { mapGoTo } from "../paths";
 import { errText } from "../components/useBusy";
 import { Keepsake, KeepsakeDefs } from "../keepsakes/Keepsake";
 import { SceneArt } from "../keepsakes/Scene";
-import { sceneFor } from "../keepsakes/scene-find";
+import { keepsakeOf } from "../keepsakes/made";
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
@@ -43,9 +61,7 @@ function ToCurrentYear() {
       </p>
     );
   return (
-    <p className="loading" role="status">
-      Turning to this year…
-    </p>
+    <JarLoading>Turning to this year…</JarLoading>
   );
 }
 
@@ -57,9 +73,7 @@ function YearBody({ y }: { y: string }) {
   });
   if (q.isPending)
     return (
-      <p className="loading" role="status">
-        Opening our year…
-      </p>
+      <JarLoading>Opening our year…</JarLoading>
     );
   if (q.isError) {
     if (q.error instanceof ApiError && q.error.status === 404)
@@ -78,71 +92,90 @@ function YearBody({ y }: { y: string }) {
   return <Year v={q.data} />;
 }
 
-function KindsSec({ v }: { v: YearView }) {
-  if (v.kinds.length === 0) return null;
-  return (
-    <section className="y-sec y-kinds" aria-labelledby="y-kinds-h">
-      <h2 id="y-kinds-h" className="y-hand-h y-hand-h-s">
-        {v.vibe_label
-          ? `Mostly ${v.vibe_label.toLowerCase()}`
-          : "Our kind of night"}
-      </h2>
-      <ul className="y-strip">
-        {v.kinds.map((k) => (
-          <li
-            key={k.key}
-            data-kind={k.key}
-            style={{ "--w": k.pct } as React.CSSProperties}
-          >
-            <span className="y-washi" aria-hidden="true"></span>
-            <span>
-              {k.label} · {k.n}
-            </span>
-          </li>
-        ))}
-      </ul>
-      {v.tags.length > 0 && (
-        <div className="y-mostly">
-          <p className="y-hand-label">mostly</p>
-          <ul className="y-tags" aria-label="Top tags">
-            {v.tags.map((t) => (
-              <li key={t}>{t}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {v.best_kind && <p className="y-hand-sub">{v.best_kind} ♡</p>}
-    </section>
-  );
+/** The pages before the months: a page for each part of our year. */
+function frontPages(v: YearView, onOpen: (list: YearView["photos"]) => void): PageDef[] {
+  const page = (key: string, label: string, says: string, body: React.ReactNode): PageDef => ({
+    key,
+    photos: key === "best" && v.best?.photo ? [v.best.photo] : undefined,
+    tab: { label, says },
+    node: (
+      <article className="y-page bk-front">
+        <Fit>{body}</Fit>
+        {key === "kinds" && (
+          <>
+            <Stuck bit="sprig" x={68} y={74} w={26} turn={16} />
+            <Stuck bit="ring" x={26} y={80} w={24} turn={0} />
+            <Stuck bit="loop" x={42} y={62} w={20} turn={12} />
+          </>
+        )}
+        <Doodles heart={key === "year"} />
+      </article>
+    ),
+  });
+  return [
+    page("year", "Our year", "Our year, month by month", <Rhythm v={v} />),
+    ...(v.kinds.length > 0 ? [page("kinds", "Mostly", "What kind of nights", <KindsSec v={v} />)] : []),
+    ...(hasMoney(v) ? [page("cost", "Cost", "What it cost us", <Cost v={v} />)] : []),
+    ...(v.best ? [page("best", "Best", "Our best night", <BestNight v={v} onOpen={onOpen} />)] : []),
+  ];
 }
 
-const tallyPath = (g: number) =>
-  (g >= 1 ? "M6,4 L5,36" : "") +
-  (g >= 2 ? "M14,5 L14,35" : "") +
-  (g >= 3 ? "M22,4 L23,36" : "") +
-  (g >= 4 ? "M30,5 L29,35" : "") +
-  (g >= 5 ? "M1,28 L36,10" : "");
+/** The whole book: our year, every month with dates, and a page for the next one. An open book has an even number of pages. */
+function bookPages(v: YearView, wide: boolean, onOpen: (list: YearView["photos"]) => void, onPick: (k: Kept) => void): PageDef[] {
+  const out = frontPages(v, onOpen);
+  for (const m of monthsOf(v.keepsakes, v.photos)) {
+    const name = NAMES[m.month - 1]!;
+    const foot = (
+      <Link to={m.href}>
+        Everything from {name} <span aria-hidden="true">→</span>
+      </Link>
+    );
+    pagesOf(m.dates, hasMany).forEach((dates, i) =>
+      out.push({
+        key: i ? `m${m.month}-${i}` : `m${m.month}`,
+        tab: i ? undefined : { label: name.slice(0, 3), says: `${name}: ${m.dates.length} ${plural(m.dates.length, "date", "dates")}` },
+        node: <ScrapPage m={m} dates={dates} first={i === 0} page={out.length} year={v.year} onPick={onPick} />,
+        foot,
+        // The small prints use the small copies, which come first anyway.
+        photos: dates.flatMap((k) => k.photos.slice(0, 2).map((p) => p.url)),
+      }),
+    );
+  }
+  out.push({ key: "next", node: <NextPage /> });
+  if (wide && out.length % 2) out.push({ key: "back", node: <BackCover /> });
+  return out;
+}
 
 function Year({ v }: { v: YearView }) {
   const { year, dates, to_come: toCome } = v;
   const stage = useRef<HTMLDivElement>(null);
   const [ticked, setTicked] = useState<number[]>([]);
   const [cap, setCap] = useState("");
+  const [playing, setPlaying] = useState(false);
+  const wide = useWide();
+  const [held, setHeld] = useState<Kept | null>(null);
   const [viewing, setViewing] = useState<{
     list: YearView["photos"];
     at: number;
   } | null>(null);
 
+  useEye(stage);
+  // Every small copy, once the page itself is up: after that no photo in the book or the story is ever a blank.
+  useEffect(() => {
+    const t = setTimeout(() => warm(v.photos.map((p) => thumbOf(p.url))), 900);
+    return () => clearTimeout(t);
+  }, [v.photos]);
+  // Coming back from a month's page (#book), or from Kept to the photos (#wall), opens the page there.
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (hash === "#book" || hash === "#wall") document.getElementById(hash.slice(1))?.scrollIntoView?.({ block: "start" });
+  }, [hash]);
   useEffect(() => {
     if (!stage.current) return;
-    dropSlips(stage.current);
     dealIn(stage.current, year);
   }, [year]);
 
   const shareIds = new Set(v.share.photos.map((p) => p.id));
-  const bestPhotos = v.best
-    ? v.photos.filter((p) => p.date_id === v.best!.date_id)
-    : [];
   const wall = v.photos.filter((p) => shareIds.has(p.id));
   const tick = (id: number, on: boolean) => {
     if (!on) {
@@ -156,8 +189,10 @@ function Year({ v }: { v: YearView }) {
     }
   };
 
+  // One list for as long as the year and the screen are the same: the book works out what turns from it.
+  const pages = useMemo(() => bookPages(v, wide, (list) => setViewing({ list, at: 0 }), setHeld), [v, wide]);
+
   const oldest = v.years[v.years.length - 1];
-  const hasMoney = !!v.year_total || !!v.money;
   const showYears =
     v.years.length > 1 || (v.years.length === 1 && v.years[0] !== year);
 
@@ -165,7 +200,13 @@ function Year({ v }: { v: YearView }) {
     <div className="y-stage" ref={stage}>
       <Defs />
       <Lights />
+      {playing && <YearStory v={v} onClose={() => setPlaying(false)} />}
 
+      <nav className="m-top" aria-label="Back">
+        <Link className="m-back" to="/joy/calendar">
+          <span aria-hidden="true">←</span> Calendar
+        </Link>
+      </nav>
       {showYears && (
         <nav className="y-years" aria-label="Other years">
           <ul>
@@ -204,6 +245,12 @@ function Year({ v }: { v: YearView }) {
                   <br /> in {year}
                 </span>
               </h1>
+              <div className="y-acts">
+                <button type="button" className="ys-play" onClick={() => setPlaying(true)}>
+                  Play our year
+                </button>
+                <MusicButton dates={v.keepsakes} />
+              </div>
               {toCome > 0 && (
                 <p className="y-sub">
                   …and {toCome} more on the calendar, still to come.
@@ -222,7 +269,16 @@ function Year({ v }: { v: YearView }) {
             </p>
           )}
         </div>
-        <Jar year={year} dates={dates} slips={v.jar_slips} />
+        <YearJar
+          year={year}
+          dates={v.keepsakes}
+          onShake={(jar) => {
+            const r = jar.getBoundingClientRect();
+            jarShaken();
+            if (stage.current) stirLights(stage.current, r.left + r.width / 2);
+            if (dates > 0) burst({ x: r.left + r.width / 2, y: r.top + r.height * 0.3, n: 18, colors: ["#FFE7A3", "#FFD479", "#FFF6DC"], kinds: ["spark"], power: 420, spread: 120, size: 9, gravity: 260, life: 1.5 });
+          }}
+        />
       </header>
 
       {dates === 0 ? (
@@ -261,7 +317,7 @@ function Year({ v }: { v: YearView }) {
         </section>
       ) : (
         <>
-          <div className="y-spread">
+          <div className="y-spread" id="book">
             <div className="y-postmark" aria-hidden="true">
               <svg viewBox="0 0 210 130" width="210" height="130">
                 <defs>
@@ -292,377 +348,7 @@ function Year({ v }: { v: YearView }) {
               </svg>
             </div>
 
-            <div className="y-album">
-              <article className="y-page y-page-l">
-                <section
-                  className="y-sec y-rhythm"
-                  aria-labelledby="y-months-h"
-                >
-                  <div className="y-sec-head">
-                    <h2 id="y-months-h" className="y-hand-h">
-                      {v.busiest ? `Our ${v.busiest}` : "Month by month"}
-                    </h2>
-                    <svg
-                      className="y-dash"
-                      viewBox="0 0 400 10"
-                      preserveAspectRatio="none"
-                      aria-hidden="true"
-                    >
-                      <path d="M2,5 Q50,1 100,5 T200,5 T300,5 T398,5" />
-                    </svg>
-                    {v.busiest && (
-                      <p className="y-busiest-note">
-                        <svg
-                          className="y-arrow"
-                          viewBox="0 0 40 30"
-                          aria-hidden="true"
-                        >
-                          <path d="M4,4 C9,17 19,24 34,24M26,18 L34,24 L26,29" />
-                        </svg>
-                        ({v.busiest_n} {plural(v.busiest_n, "date", "dates")},
-                        our busiest month)
-                      </p>
-                    )}
-                  </div>
-                  <ol className="y-dots">
-                    {v.months.map((m, i) => (
-                      <li
-                        key={m.name}
-                        className={`y-mo${m.pct === 100 && m.n > 0 ? " is-busiest" : ""}`}
-                      >
-                        <span className="y-mo-dots" aria-hidden="true">
-                          {Array.from({ length: Math.min(m.n, 9) }, (_, k) => (
-                            <svg key={k}>
-                              <use href="#y-heart" />
-                            </svg>
-                          ))}
-                        </span>
-                        {m.n > 0 ? (
-                          <Link
-                            className="y-mo-l y-mo-a"
-                            to={`/joy/year/${year}/${i + 1}`}
-                          >
-                            <span aria-hidden="true">{m.letter}</span>
-                            {m.pct === 100 && (
-                              <svg
-                                className="y-circle"
-                                viewBox="0 0 40 36"
-                                aria-hidden="true"
-                              >
-                                <path
-                                  className="y-ink"
-                                  d="M30,6 C20,1 5,6 4,18 C3,30 20,34 30,29 C38,25 39,12 26,5"
-                                />
-                              </svg>
-                            )}
-                            <span className="visually-hidden">
-                              {m.name}: {m.n} {plural(m.n, "date", "dates")}
-                            </span>
-                          </Link>
-                        ) : (
-                          <>
-                            <span className="y-mo-l" aria-hidden="true">
-                              {m.letter}
-                            </span>
-                            <span className="visually-hidden">
-                              {m.name}: no dates
-                            </span>
-                          </>
-                        )}
-                      </li>
-                    ))}
-                  </ol>
-                  <div className="y-tally-row">
-                    <div className="y-tally-col">
-                      <p className="y-hand-label">our tally:</p>
-                      <div
-                        className="y-tally"
-                        role="img"
-                        aria-label={`${dates} ${plural(dates, "date", "dates")} kept in ${year}`}
-                      >
-                        {v.tally.map((g, i) => (
-                          <svg
-                            key={i}
-                            viewBox="0 0 44 40"
-                            width="44"
-                            height="40"
-                            aria-hidden="true"
-                          >
-                            <path d={tallyPath(g)} />
-                          </svg>
-                        ))}
-                        {v.tally_more > 0 && (
-                          <span className="y-hand-label">
-                            +{v.tally_more} more
-                          </span>
-                        )}
-                      </div>
-                      <p className="y-hand-big">
-                        {dates} {plural(dates, "date", "dates")} in {year}
-                      </p>
-                      {toCome === 0 && (
-                        <p className="y-hand-label">(room for more ♡)</p>
-                      )}
-                    </div>
-                    {v.streak_weeks > 1 && (
-                      <div className="y-note">
-                        <span
-                          className="y-tape y-tape-dot"
-                          aria-hidden="true"
-                        ></span>
-                        <p className="y-note-card">
-                          <strong>{v.streak_weeks} weeks</strong> in a row ♡
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                </section>
-
-                {/* with no money page, the kinds of night go right so the spread stays balanced */}
-                {hasMoney && <KindsSec v={v} />}
-
-                <div className="y-doodles" aria-hidden="true">
-                  <svg className="y-doodle-sparkle">
-                    <use href="#y-sparkle" />
-                  </svg>
-                  <svg className="y-doodle-heart y-beat">
-                    <use href="#y-heart" />
-                  </svg>
-                </div>
-              </article>
-
-              <article className="y-page y-page-r">
-                {hasMoney && (
-                  <section className="y-sec y-cost" aria-labelledby="y-cost-h">
-                    <div className="y-sec-head">
-                      <h2 id="y-cost-h" className="y-hand-h">
-                        What it cost us
-                      </h2>
-                      <svg
-                        className="y-dash"
-                        viewBox="0 0 400 10"
-                        preserveAspectRatio="none"
-                        aria-hidden="true"
-                      >
-                        <path d="M2,5 Q50,9 100,5 T200,5 T300,5 T398,5" />
-                      </svg>
-                    </div>
-                    <div className="y-ticket-wrap">
-                      <span
-                        className="y-tape y-tape-stripe"
-                        aria-hidden="true"
-                      ></span>
-                      <div className="y-ticket">
-                        <div className="y-ticket-stub" aria-hidden="true">
-                          <span>ADMIT TWO · {year}</span>
-                        </div>
-                        <div className="y-ticket-body">
-                          {v.year_total ? (
-                            <>
-                              <p className="y-ticket-k">Spent in {year}</p>
-                              <p className="y-ticket-big">{v.year_total}</p>
-                              {v.budget_note && (
-                                <p className="y-ticket-line">
-                                  on a budget of {v.budget_note}
-                                </p>
-                              )}
-                            </>
-                          ) : (
-                            v.money && (
-                              <>
-                                <p className="y-ticket-k">Spent on our dates</p>
-                                <p className="y-ticket-big">{v.money.spent}</p>
-                              </>
-                            )
-                          )}
-                          {v.money && (
-                            <p
-                              className={`y-ticket-line${v.money.over ? " is-over" : ""}`}
-                            >
-                              {v.money.diff}{" "}
-                              <span>
-                                (on the {v.money.n}{" "}
-                                {plural(v.money.n, "date", "dates")} we logged)
-                              </span>
-                            </p>
-                          )}
-                          {v.cabs && (
-                            <p className="y-ticket-line">
-                              <span>plus {v.cabs} getting there</span>
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                    {v.year_total && (
-                      <div className="y-blot-chart">
-                        <p className="y-hand-label">
-                          each blot is a month; bigger means we spent more
-                          {v.budget_note && ", coral when over"}
-                        </p>
-                        <ol className="y-blots">
-                          {v.month_blots.map((b, i) => (
-                            <li
-                              key={i}
-                              className={`${b.over ? "is-over" : ""}${b.r === "0.0" ? " is-none" : ""}`}
-                              style={{ "--r": b.r } as React.CSSProperties}
-                            >
-                              <span
-                                className="y-blot"
-                                aria-hidden="true"
-                              ></span>
-                              <span className="y-mo-l" aria-hidden="true">
-                                {b.letter}
-                              </span>
-                              <span className="visually-hidden">{b.text}</span>
-                            </li>
-                          ))}
-                        </ol>
-                        <p className="y-hand-label">
-                          dinners that weren’t a slip count too
-                        </p>
-                      </div>
-                    )}
-                  </section>
-                )}
-
-                {v.best && (
-                  <section className="y-sec y-best" aria-labelledby="y-best-h">
-                    <div className="y-print-wrap">
-                      <div className="y-sway">
-                        <span
-                          className="y-tape y-tape-stripe"
-                          aria-hidden="true"
-                        ></span>
-                        <figure className="y-print">
-                          <span className="y-print-photo">
-                            {v.best.photo ? (
-                              <button
-                                type="button"
-                                className="y-open"
-                                onClick={() =>
-                                  setViewing({
-                                    list:
-                                      bestPhotos.length > 0
-                                        ? bestPhotos
-                                        : v.photos,
-                                    at: 0,
-                                  })
-                                }
-                                aria-label={
-                                  bestPhotos.length > 1
-                                    ? `Open the ${bestPhotos.length} photos from ${v.best.title}`
-                                    : `Open the photo from ${v.best.title}`
-                                }
-                              >
-                                <img
-                                  src={v.best.photo}
-                                  alt={`Photo from ${v.best.title}`}
-                                  loading="lazy"
-                                  decoding="async"
-                                  width={480}
-                                  height={600}
-                                />
-                              </button>
-                            ) : (
-                              <DuskArt />
-                            )}
-                          </span>
-                          <figcaption>
-                            <span id="y-best-h" className="y-cap-big">
-                              our best night ♡
-                            </span>
-                            <span className="y-cap-small">{v.best.when}</span>
-                          </figcaption>
-                        </figure>
-                        <svg
-                          className="y-print-heart y-beat"
-                          aria-hidden="true"
-                        >
-                          <use href="#y-heart" />
-                        </svg>
-                      </div>
-                    </div>
-                    <div className="y-best-text">
-                      <h3 className="y-hand-h y-hand-h-s">{v.best.title}</h3>
-                      <p
-                        className="y-stars-big"
-                        role="img"
-                        aria-label={`${v.best.rating} out of 5 stars`}
-                      >
-                        {[1, 2, 3, 4, 5].map((n) => (
-                          <svg
-                            key={n}
-                            className={
-                              n <= (v.best?.rating ?? 0) ? "is-on" : ""
-                            }
-                            aria-hidden="true"
-                          >
-                            <use href="#y-star" />
-                          </svg>
-                        ))}
-                      </p>
-                      {v.best.note && (
-                        <p className="y-hand-line">“{v.best.note}”</p>
-                      )}
-                      {v.best.more > 0 && (
-                        <p className="y-hand-line">
-                          and {v.best.more} more{" "}
-                          {v.best.rating === 5
-                            ? "five-star"
-                            : `${v.best.rating}-star`}{" "}
-                          {plural(v.best.more, "night", "nights")}
-                        </p>
-                      )}
-                      {v.rated > 0 && v.avg_rating && (
-                        <div
-                          className="y-gave"
-                          role="group"
-                          aria-label={`Stars we gave: ${v.rating_line}`}
-                        >
-                          <p className="y-hand-label">stars we gave:</p>
-                          {v.rating_rows.map((rr) => (
-                            <p
-                              className="y-gave-row"
-                              aria-hidden="true"
-                              key={rr.stars}
-                            >
-                              <span className="y-stars-small">
-                                {Array.from({ length: rr.stars }, (_, k) => (
-                                  <svg key={k}>
-                                    <use href="#y-star" />
-                                  </svg>
-                                ))}
-                              </span>{" "}
-                              × {rr.n}
-                            </p>
-                          ))}
-                          <p className="y-hand-label">
-                            {v.avg_rating} on average across {v.rated} rated{" "}
-                            {plural(v.rated, "night", "nights")}
-                          </p>
-                        </div>
-                      )}
-                    </div>
-                  </section>
-                )}
-
-                {!hasMoney && <KindsSec v={v} />}
-
-                <div className="y-doodles" aria-hidden="true">
-                  <svg className="y-doodle-sparkle">
-                    <use href="#y-sparkle" />
-                  </svg>
-                </div>
-              </article>
-
-              {/* wire rings over the spine, wide screens only */}
-              <div className="y-rings" aria-hidden="true">
-                {Array.from({ length: 24 }, (_, i) => (
-                  <span key={i}></span>
-                ))}
-              </div>
-            </div>
+            <Book name={String(year)} pages={pages} wide={wide} cover={<CoverArt year={year} dates={dates} />} />
           </div>
 
           {v.keepsakes.length > 0 && (
@@ -686,7 +372,7 @@ function Year({ v }: { v: YearView }) {
                   </Link>
                 </p>
               </div>
-              <ol className="y-keepsakes">
+              <ol className="y-keepsakes" data-room="shelves">
                 {museum(v.keepsakes).map(({ d, times }, i) => (
                   <MuseumPiece key={i} d={d} i={i} times={times} />
                 ))}
@@ -709,7 +395,7 @@ function Year({ v }: { v: YearView }) {
                   ♡
                 </p>
               </div>
-              <ul className="y-photos">
+              <ul className="y-photos" data-room="hangs">
                 {v.photos.map((p, at) => (
                   <li
                     className="y-polaroid"
@@ -725,7 +411,9 @@ function Year({ v }: { v: YearView }) {
                         aria-label={`Open photo ${at + 1} of ${v.photos.length}: ${p.title}, ${p.when}`}
                       >
                         <img
-                          src={p.url}
+                          src={printOf(p.url)}
+                          style={under(p.url)}
+                          fetchPriority="low"
                           alt={`Photo from ${p.title}, ${p.when}`}
                           loading="lazy"
                           decoding="async"
@@ -763,6 +451,7 @@ function Year({ v }: { v: YearView }) {
           />
         </>
       )}
+      <Held kept={held} year={year} onClose={() => setHeld(null)} onPhotos={(k, at) => setViewing({ list: k.photos, at })} />
       <PhotoViewer
         photos={(viewing?.list ?? []).map((p) => ({
           url: p.url,
@@ -785,7 +474,7 @@ function museum(all: YearKeep[]): { d: YearKeep; times: number }[] {
   const out: { d: YearKeep; times: number }[] = [];
   const seen = new Map<string, { d: YearKeep; times: number }>();
   for (const d of all) {
-    if (sceneFor(d.slip_key, d.visit)) {
+    if (keepsakeOf(d.made, d.slip_key, d.visit)) {
       out.push({ d, times: 1 });
       continue;
     }
@@ -812,7 +501,7 @@ function MuseumPiece({
   times: number;
 }) {
   const [live, setLive] = useState(false);
-  const scene = sceneFor(d.slip_key, d.visit);
+  const scene = keepsakeOf(d.made, d.slip_key, d.visit);
   const name = scene?.name;
   return (
     <li
@@ -839,6 +528,7 @@ function MuseumPiece({
             <Keepsake d={d} no={i + 1} />
           )}
         </span>
+        <span className="y-plank" aria-hidden="true" />
         <span className="y-placard" aria-hidden="true">
           {name && <span className="y-placard-name">{name}</span>}
           <span className="y-placard-what">

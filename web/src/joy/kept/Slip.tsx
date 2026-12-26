@@ -1,3 +1,4 @@
+import { todayIst } from "@/utils/day";
 import {
   Fragment,
   useEffect,
@@ -9,7 +10,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from "react";
-import { thumbOf } from "../photo";
+import { printOf, thumbOf } from "../photo";
 import { Link } from "react-router-dom";
 import { ApiError } from "../api";
 import { DayEditor } from "./DayEditor";
@@ -22,6 +23,7 @@ import {
   setCost,
   setLine,
   setWhen,
+  unshareDate,
   uploadPhoto,
 } from "./api";
 import { CalLink } from "./CalLink";
@@ -130,7 +132,9 @@ function RevealControl({ h }: { h: KeptView }) {
           });
         }}
       >
-        <p>It’s more fun on the day. Open it anyway?</p>
+        <p>
+          {h.planned_label && h.day <= todayIst() ? "Ready?" : "It’s more fun on the day. Open it anyway?"} If {h.surprise_for || "they"} has the envelope open, it opens in their hands.
+        </p>
         <div className="k-inline">
           <button className="k-btn k-btn-stamp" type="submit" disabled={busy}>
             Yes, open it
@@ -191,12 +195,16 @@ export function Slip({
   h,
   index,
   scene = null,
+  compact = false,
 }: {
   h: KeptView;
   index: number;
   scene?: SceneDef | null;
+  compact?: boolean;
 }) {
   const { currency, finish, refresh, revealed } = useKept();
+  // Diary rows are already opened by a tap. Recent and planned dates start with the story.
+  const [editing, setEditing] = useState(!compact);
 
   // rating + note: saves itself, newest wins (htmx's `hx-sync="this:queue last"`)
   const [rating, setRating] = useState<number | null>(h.rating);
@@ -392,24 +400,32 @@ export function Slip({
   const developing = phase.k !== "idle";
 
   // when is it?
-  const whenFold = useFold();
-  const whenSummary = useRef<HTMLElement>(null);
   const whenAct = useAction();
   const [at, setAt] = useStateFrom(h.planned_input, [h.planned_input]);
+  const [expected, setExpected] = useState("");
+  const shareAct = useAction();
   const [planned, setPlanned] = useState<PlannedView | null>(null);
   const saveWhen = (e: FormEvent) => {
     e.preventDefault();
     void whenAct.act(async () => {
-      const p = await setWhen(h.pair_ids, at);
+      const p = await setWhen(h.pair_ids, at, expected);
+      setExpected("");
       setPlanned(p);
-      whenFold.setOpen(false);
       say(p.label ? "time saved ♥" : "time cleared", "ok");
-      await refresh(`#k${h.id} .k-when-edit > summary`);
+      await refresh(`#w${h.id}`);
+    });
+  };
+
+  const [stopped, setStopped] = useState(false);
+  const stopSharing = () => {
+    void shareAct.act(async () => {
+      await unshareDate(h.id);
+      setStopped(true);
+      say("link stopped", "ok");
     });
   };
 
   // what did it cost?
-  const costFold = useFold();
   const costAct = useAction();
   const cabKey = h.cabs.map((c) => c.fare).join("|");
   const [actual, setActual] = useStateFrom(h.cost_actual_raw, [
@@ -425,18 +441,14 @@ export function Slip({
     e.preventDefault();
     void costAct.act(async () => {
       const go = await setCost(h.id, actual, alsoEstimate, cabs);
-      costFold.setOpen(false);
       say("cost saved ♥", "ok");
-      await finish(go, { focus: `#k${h.id} .k-cost-edit > summary` });
+      await finish(go, { focus: `#c${h.id}` });
     });
   };
 
   const photoDel = useAction();
-  const photoFold = useFold();
   const heroAct = useAction();
-  const heroFold = useFold();
   const dateDel = useAction();
-  const dateFold = useFold();
 
   const pics = h.photos ?? [];
   const cover = pics[0];
@@ -549,7 +561,7 @@ export function Slip({
                 }
               >
                 <img
-                  src={cover.url}
+                  src={printOf(cover.url)}
                   alt={`Photo from ${h.title}`}
                   width={480}
                   height={360}
@@ -781,77 +793,192 @@ export function Slip({
           )}
         </section>
 
-        <div className="k-tools">
-          <form
-            className={`k-photo-form${photoAct.busy ? " is-busy" : ""}`}
-            onSubmit={(e) => e.preventDefault()}
+        <form
+          className={`k-photo-form${photoAct.busy ? " is-busy" : ""}`}
+          onSubmit={(e) => e.preventDefault()}
+        >
+          {h.can_add_photo !== false && (
+            <>
+              <input
+                ref={fileEl}
+                className="k-file"
+                type="file"
+                name="photo"
+                id={`p${h.id}`}
+                accept="image/*"
+                multiple
+                onChange={onFile}
+              />
+              <label className="k-tool" htmlFor={`p${h.id}`}>
+                <Icon id="k-cam" size={18} />
+                {hasPhoto ? "Add more photos" : "Add photos"}
+                <span className="visually-hidden"> for {h.title}</span>
+              </label>
+            </>
+          )}
+          <span
+            className="k-photo-status"
+            role="status"
+            aria-live="polite"
+            data-tone={photoMsg.tone}
           >
-            {h.can_add_photo !== false && (
-              <>
-                <input
-                  ref={fileEl}
-                  className="k-file"
-                  type="file"
-                  name="photo"
-                  id={`p${h.id}`}
-                  accept="image/*"
-                  multiple
-                  onChange={onFile}
-                />
-                <label className="k-tool" htmlFor={`p${h.id}`}>
-                  <Icon id="k-cam" size={18} />
-                  {hasPhoto ? "Add more photos" : "Add photos"}
-                  <span className="visually-hidden"> for {h.title}</span>
-                </label>
-              </>
-            )}
-            <span
-              className="k-photo-status"
-              role="status"
-              aria-live="polite"
-              data-tone={photoMsg.tone}
-            >
-              {photoMsg.text}
+            {photoMsg.text}
+          </span>
+          {photoAct.err && (
+            <span className="k-photo-status" data-tone="err">
+              {photoAct.err}
             </span>
-            {photoAct.err && (
-              <span className="k-photo-status" data-tone="err">
-                {photoAct.err}
-              </span>
-            )}
-          </form>
-          <details className="k-more">
-            <summary className="k-tool k-tool-quiet">More</summary>
+          )}
+        </form>
+
+        {!editing ? (
+          <button type="button" className="k-btn" onClick={() => setEditing(true)}>
+            Change this date
+          </button>
+        ) : (
+          <div className="k-tools">
             <DayEditor id={h.id} day={h.day} />
-            <details className="k-when-edit" {...whenFold.props}>
-              <summary ref={whenSummary} className="k-tool">
-                <Icon id="k-clock" size={18} />
-                {h.planned_label ? "Change time" : "Set a time"}
-              </summary>
-              <form className="k-when-form" onSubmit={saveWhen}>
-                <label className="k-label" htmlFor={`w${h.id}`}>
-                  When is it?
-                </label>
-                <div className="k-inline">
-                  <input
-                    className="k-field"
-                    id={`w${h.id}`}
-                    type="datetime-local"
-                    name="at"
-                    value={at}
-                    onChange={(e) => setAt(e.target.value)}
-                  />
+            <form className="k-when-form" onSubmit={saveWhen}>
+              <label className="k-label" htmlFor={`w${h.id}`}>
+                When is it?
+              </label>
+              <div className="k-inline">
+                <input
+                  className="k-field"
+                  id={`w${h.id}`}
+                  type="datetime-local"
+                  name="at"
+                  value={at}
+                  onChange={(e) => setAt(e.target.value)}
+                />
+                <button
+                  className="k-btn"
+                  type="submit"
+                  disabled={whenAct.busy}
+                >
+                  Save time
+                </button>
+              </div>
+              <p className="k-hint">Empty it and save to clear the time.</p>
+              <label className="k-label" htmlFor={`we${h.id}`}>
+                What do you expect it to cost?{" "}
+                <span className="k-opt">optional</span>
+              </label>
+              <span className="k-money">
+                <span aria-hidden="true">{currency}</span>
+                <input
+                  className="k-field"
+                  id={`we${h.id}`}
+                  type="number"
+                  name="cost"
+                  inputMode="numeric"
+                  min={0}
+                  step={1}
+                  value={expected}
+                  onChange={(e) => setExpected(e.target.value)}
+                  placeholder={`now ${h.cost_est}`}
+                />
+              </span>
+              <p className="k-hint">Left empty, it keeps the estimate it has.</p>
+              <Err text={whenAct.err} />
+            </form>
+            {h.planned_label && (
+              <div className="k-when-form">
+                {stopped ? (
+                  <p className="k-hint" role="status">
+                    The envelope link has stopped opening. Sharing it again makes a new one.
+                  </p>
+                ) : (
                   <button
                     className="k-btn"
-                    type="submit"
-                    disabled={whenAct.busy}
+                    type="button"
+                    disabled={shareAct.busy}
+                    onClick={stopSharing}
                   >
-                    Save time
+                    Stop sharing the envelope link
                   </button>
-                </div>
-                <p className="k-hint">Empty it and save to clear the time.</p>
-                <Err text={whenAct.err} />
-              </form>
-            </details>
+                )}
+                <Err text={shareAct.err} />
+              </div>
+            )}
+            <form className="k-when-form k-cost-form" onSubmit={saveCost}>
+              <label className="k-label" htmlFor={`c${h.id}`}>
+                What did the plan itself cost, for both of you?{" "}
+                <span className="k-opt">not counting travel</span>
+              </label>
+              <span className="k-money">
+                <span aria-hidden="true">{currency}</span>
+                <input
+                  className="k-field"
+                  id={`c${h.id}`}
+                  type="number"
+                  name="actual"
+                  inputMode="numeric"
+                  min={0}
+                  step={1}
+                  value={actual}
+                  onChange={(e) => setActual(e.target.value)}
+                  placeholder="e.g. 5000"
+                />
+              </span>
+              <label className="k-check">
+                <input
+                  type="checkbox"
+                  name="update_estimate"
+                  checked={alsoEstimate}
+                  onChange={(e) => setAlsoEstimate(e.target.checked)}
+                />{" "}
+                Also update this slip’s estimate in the jar
+              </label>
+              <p className="k-hint">
+                So next time the jar knows what it really costs.
+              </p>
+              <fieldset className="k-cabs">
+                <legend className="k-label">
+                  Took a cab? <span className="k-opt">one way, optional</span>
+                </legend>
+                {h.cabs.map((c, i) => (
+                  <label className="k-cab" key={i}>
+                    <span>{c.name}</span>
+                    <span className="k-money">
+                      <span aria-hidden="true">{currency}</span>
+                      <input
+                        className="k-field"
+                        type="number"
+                        name={`cab_${i}`}
+                        inputMode="numeric"
+                        min={0}
+                        step={1}
+                        value={cabs[i] ?? ""}
+                        onChange={(e) =>
+                          setCabs((cur) =>
+                            cur.map((v, j) => (j === i ? e.target.value : v)),
+                          )
+                        }
+                        placeholder="—"
+                        aria-label={`${c.name}’s cab fare, one way`}
+                      />
+                    </span>
+                  </label>
+                ))}
+                <p className="k-hint">
+                  Helps the jar’s cab estimates match what you really pay.
+                </p>
+              </fieldset>
+              <div className="k-cost-actions">
+                <button
+                  className="k-btn"
+                  type="submit"
+                  disabled={costAct.busy}
+                >
+                  Save
+                </button>
+                <span className="k-hint">
+                  Empty a field and save to clear it.
+                </span>
+              </div>
+              <Err text={costAct.err} />
+            </form>
             <LinkPayment
               historyId={h.id}
               linked={h.linked_txns}
@@ -862,253 +989,78 @@ export function Slip({
                 )
               }
             />
-            <details className="k-when-edit k-cost-edit" {...costFold.props}>
-              <summary className="k-tool">
-                <span className="k-cost-ico" aria-hidden="true">
-                  {currency}
-                </span>
-                {h.cost_actual ? "Change cost" : "What did it cost?"}
-              </summary>
-              <form className="k-when-form k-cost-form" onSubmit={saveCost}>
-                <label className="k-label" htmlFor={`c${h.id}`}>
-                  What did the plan itself cost, for both of you?{" "}
-                  <span className="k-opt">not counting travel</span>
-                </label>
-                <span className="k-money">
-                  <span aria-hidden="true">{currency}</span>
-                  <input
-                    className="k-field"
-                    id={`c${h.id}`}
-                    type="number"
-                    name="actual"
-                    inputMode="numeric"
-                    min={0}
-                    step={1}
-                    value={actual}
-                    onChange={(e) => setActual(e.target.value)}
-                    placeholder="e.g. 5000"
-                  />
-                </span>
-                <label className="k-check">
-                  <input
-                    type="checkbox"
-                    name="update_estimate"
-                    checked={alsoEstimate}
-                    onChange={(e) => setAlsoEstimate(e.target.checked)}
-                  />{" "}
-                  Also update this slip’s estimate in the jar
-                </label>
-                <p className="k-hint">
-                  So next time the jar knows what it really costs.
-                </p>
-                <fieldset className="k-cabs">
-                  <legend className="k-label">
-                    Took a cab? <span className="k-opt">one way, optional</span>
-                  </legend>
-                  {h.cabs.map((c, i) => (
-                    <label className="k-cab" key={i}>
-                      <span>{c.name}</span>
-                      <span className="k-money">
-                        <span aria-hidden="true">{currency}</span>
-                        <input
-                          className="k-field"
-                          type="number"
-                          name={`cab_${i}`}
-                          inputMode="numeric"
-                          min={0}
-                          step={1}
-                          value={cabs[i] ?? ""}
-                          onChange={(e) =>
-                            setCabs((cur) =>
-                              cur.map((v, j) => (j === i ? e.target.value : v)),
+            {hasPhoto && (
+              <div>
+                <ul className="k-photo-pick" aria-label="Manage photos">
+                  {pics.map((p, i) => (
+                    <li key={p.id}>
+                      <img
+                        src={thumbOf(p.url)}
+                        alt=""
+                        width={96}
+                        height={72}
+                        loading="lazy"
+                        decoding="async"
+                      />
+                      {pics.length > 1 && (i === 0 ? (
+                        <span className="k-hero-now">Main photo</span>
+                      ) : (
+                        <button
+                          className="k-btn"
+                          type="button"
+                          disabled={heroAct.busy}
+                          aria-label={`Make photo ${i + 1} of ${pics.length} the main photo`}
+                          onClick={() =>
+                            void heroAct.act(async () =>
+                              finish(await setHeroPhoto(h.id, p.id), { focus: `#kp${h.id}` }),
                             )
                           }
-                          placeholder="—"
-                          aria-label={`${c.name}’s cab fare, one way`}
-                        />
-                      </span>
-                    </label>
-                  ))}
-                  <p className="k-hint">
-                    Helps the jar’s cab estimates match what you really pay.
-                  </p>
-                </fieldset>
-                <div className="k-cost-actions">
-                  <button
-                    className="k-btn"
-                    type="submit"
-                    disabled={costAct.busy}
-                  >
-                    Save
-                  </button>
-                  <span className="k-hint">
-                    Empty a field and save to clear it.
-                  </span>
-                </div>
-                <Err text={costAct.err} />
-              </form>
-            </details>
-            {pics.length > 1 && (
-              <details className="k-photo-del k-photo-hero" {...heroFold.props}>
-                <summary className="k-tool k-tool-quiet">
-                  Choose the main photo
-                </summary>
-                <div>
-                  <p>
-                    The main photo is the one on our Month and Year pages, and
-                    it leads here.
-                  </p>
-                  <ul className="k-photo-pick">
-                    {pics.map((p, i) => (
-                      <li key={p.id}>
-                        <img
-                          src={thumbOf(p.url)}
-                          alt=""
-                          width={96}
-                          height={72}
-                          loading="lazy"
-                          decoding="async"
-                        />
-                        {i === 0 ? (
-                          <span className="k-hero-now">Main photo</span>
-                        ) : (
-                          <button
-                            className="k-btn"
-                            type="button"
-                            disabled={heroAct.busy}
-                            aria-label={`Make photo ${i + 1} of ${pics.length} the main photo`}
-                            onClick={() =>
-                              void heroAct.act(async () =>
-                                finish(await setHeroPhoto(h.id, p.id), {
-                                  focus: `#k${h.id} .k-photo-hero > summary`,
-                                }),
-                              )
-                            }
-                          >
-                            Make it the main one
-                          </button>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                  <Err text={heroAct.err} />
-                </div>
-              </details>
-            )}
-            {hasPhoto && (
-              <details className="k-photo-del" {...photoFold.props}>
-                <summary className="k-tool k-tool-quiet">
-                  {pics.length > 1 ? "Remove a photo" : "Remove photo"}
-                </summary>
-                {pics.length > 1 ? (
-                  <div>
-                    <p>
-                      Which one should come off this page? It can’t be undone.
-                    </p>
-                    <ul className="k-photo-pick">
-                      {pics.map((p, i) => (
-                        <li key={p.id}>
-                          <img
-                            src={thumbOf(p.url)}
-                            alt=""
-                            width={96}
-                            height={72}
-                            loading="lazy"
-                            decoding="async"
-                          />
-                          <button
-                            className="k-btn k-btn-stamp"
-                            type="button"
-                            disabled={photoDel.busy}
-                            aria-label={`Remove photo ${i + 1} of ${pics.length}`}
-                            onClick={() =>
-                              window.confirm(
-                                "Remove this photo? This can't be undone.",
-                              ) &&
-                              void photoDel.act(async () =>
-                                finish(await deletePhoto(h.id, p.id), {
-                                  focus: `#k${h.id} .k-photo-del > summary`,
-                                }),
-                              )
-                            }
-                          >
-                            Remove
-                          </button>
-                        </li>
+                        >
+                          Make main
+                        </button>
                       ))}
-                    </ul>
-                    <Err text={photoDel.err} />
-                  </div>
-                ) : (
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      if (
-                        !window.confirm(
-                          "Remove this photo? This can't be undone.",
-                        )
-                      )
-                        return;
-                      void photoDel.act(async () =>
-                        finish(await deletePhoto(h.id, cover.id), {
-                          focus: `#p${h.id}`,
-                        }),
-                      );
-                    }}
-                  >
-                    <p>Take the photo off this page? It can’t be undone.</p>
-                    <button
-                      className="k-btn k-btn-stamp"
-                      type="submit"
-                      disabled={photoDel.busy}
-                    >
-                      Yes, remove it
-                    </button>
-                    <Err text={photoDel.err} />
-                  </form>
-                )}
-              </details>
+                      <button
+                        className="k-btn"
+                        type="button"
+                        disabled={photoDel.busy}
+                        aria-label={`Remove photo ${i + 1} of ${pics.length}`}
+                        onClick={() =>
+                          window.confirm("Remove this photo? This can't be undone.") &&
+                          void photoDel.act(async () =>
+                            finish(await deletePhoto(h.id, p.id), { focus: `#p${h.id}` }),
+                          )
+                        }
+                      >
+                        Remove
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                <Err text={heroAct.err} />
+                <Err text={photoDel.err} />
+              </div>
             )}
-            <details className="k-photo-del k-date-del" {...dateFold.props}>
-              <summary className="k-tool k-tool-quiet">
+            <div className="k-date-del">
+              <button
+                className="k-btn"
+                type="button"
+                disabled={dateDel.busy}
+                onClick={() =>
+                  window.confirm(
+                    `Remove “${h.title}” from Kept with its rating, notes and photos? This can't be undone.`,
+                  ) &&
+                  void dateDel.act(async () =>
+                    finish(await deleteDate(h.id), { focus: "#k-title, #k-empty-h" }),
+                  )
+                }
+              >
                 Remove from Kept
                 <span className="visually-hidden">: {h.title}</span>
-              </summary>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (
-                    !window.confirm(
-                      "Remove this date from Kept, with its photos? This can't be undone.",
-                    )
-                  )
-                    return;
-                  void dateDel.act(async () =>
-                    finish(await deleteDate(h.id), {
-                      focus: "#k-title, #k-empty-h",
-                    }),
-                  );
-                }}
-              >
-                <p>
-                  Take “{h.title}” out of Kept? Its rating
-                  {hasPhoto
-                    ? `, note and ${pics.length > 1 ? "photos" : "photo"}`
-                    : " and note"}{" "}
-                  go too. The slip stays in the jar.
-                </p>
-                <button
-                  className="k-btn k-btn-stamp"
-                  type="submit"
-                  disabled={dateDel.busy}
-                >
-                  Yes, remove it
-                </button>
-                <Err text={dateDel.err} />
-              </form>
-            </details>
-          </details>
-        </div>
+              </button>
+              <Err text={dateDel.err} />
+            </div>
+          </div>
+        )}
       </article>
       {revealed === h.id && <Tada />}
     </li>

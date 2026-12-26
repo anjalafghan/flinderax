@@ -1,3 +1,4 @@
+import { JarLoading } from "../components/JarLoading";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -19,16 +20,16 @@ import { CodeCard } from "../components/CodeCard";
 import { useStateFrom } from "../components/useStateFrom";
 import { ErrorState } from "../components/ErrorState";
 import { errText, useBusy } from "../components/useBusy";
-import { rupees, standing, toPaise } from "../money";
+import { rupees, standing } from "../money";
+import { paiseToInput } from "@/utils/money";
+import { shortDate } from "@/money/format";
 
 /** Your partner, who covers what, settling up, and leaving: shown inside the app's one Settings page. */
 export function DatesSettingsCards() {
   const couple = useQuery({ queryKey: keys.couple, queryFn: getCouple });
   if (couple.isPending)
     return (
-      <p className="loading" role="status">
-        Opening settings…
-      </p>
+      <JarLoading>Opening settings…</JarLoading>
     );
   if (couple.isError)
     return (
@@ -117,13 +118,8 @@ function CoversCard({
   const qc = useQueryClient();
   const q = useQuery({ queryKey: keys.summary, queryFn: getSummary });
   const loaded = q.data?.partner_paise;
-  const loadedText =
-    loaded !== undefined ? String(Math.round(loaded / 100)) : "";
+  const loadedText = loaded !== undefined ? paiseToInput(loaded) : "";
   const [val, setVal] = useStateFrom(loadedText, [loaded]);
-  const loadedSave = q.data?.partner_to_savings_paise;
-  const loadedSaveText =
-    loadedSave !== undefined ? String(Math.round(loadedSave / 100)) : "";
-  const [save_, setSave] = useStateFrom(loadedSaveText, [loadedSave]);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
   const { busy, run } = useBusy();
@@ -148,19 +144,13 @@ function CoversCard({
 
   const save = (e: React.FormEvent) => {
     e.preventDefault();
-    const paise = toPaise(val);
-    const toSavings = save_.trim() === "" ? 0 : toPaise(save_);
-    if (paise === null || toSavings === null) {
-      setErr("Enter a whole amount, like 2000.");
+    // As typed: the server reads the rupees and says when it can't.
+    if (!val.trim()) {
+      setErr("Enter an amount, like 2000.");
       setMsg("");
       return;
     }
-    if (toSavings > paise) {
-      setErr("The part that goes to savings can't be more than the whole amount.");
-      setMsg("");
-      return;
-    }
-    change(() => setPartnerShare(paise, toSavings), "Saved.");
+    change(() => setPartnerShare(val.trim()), "Saved.");
   };
 
   // Back to the default: half the monthly budget when there are two of you.
@@ -192,30 +182,9 @@ function CoversCard({
         <p className="hint soft" id="covers-hint">
           The rest of the monthly budget is yours. This sets your share when you
           settle up, and it counts as money coming in on payday in Safe to Spend.
-        </p>
-      </div>
-      <div className="field">
-        <label htmlFor="covers-savings">Of this, straight to savings</label>
-        <div className="money">
-          <span className="money-sign" aria-hidden="true">
-            {currency}
-          </span>
-          <input
-            id="covers-savings"
-            className="set-input"
-            type="number"
-            inputMode="numeric"
-            min={0}
-            step={1}
-            value={save_}
-            onChange={(e) => setSave(e.target.value)}
-            disabled={q.isPending}
-            aria-describedby="covers-savings-hint"
-          />
-        </div>
-        <p className="hint soft" id="covers-savings-hint">
-          An RD you both keep, say. The rest joins your spending. Add the RD as a
-          monthly savings payment in your plan so Joy expects it.
+          {(q.data?.dates_saving_paise ?? 0) > 0
+            ? `Of it, ${currency}${Math.round((q.data?.dates_saving_paise ?? 0) / 100).toLocaleString("en-IN")} goes into your trips RD each month; the rest is for dates.`
+            : "Saving some of it for trips? Mark that RD as kept for Dates in Money, under Accounts: what goes into it is kept out of the budget to spend."}
         </p>
       </div>
       <div className="set-row">
@@ -240,7 +209,6 @@ function CoversCard({
           disabled={busy || q.isPending || loaded === undefined}
           onClick={() => {
             setVal(loadedText);
-            setSave(loadedSaveText);
             setMsg("");
             setErr("");
           }}
@@ -276,6 +244,7 @@ function SettleCard({
       : "",
     [balance],
   );
+  const [note, setNote] = useState("");
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
   const { busy, run } = useBusy();
@@ -296,17 +265,21 @@ function SettleCard({
   };
 
   const record = (youPaid: boolean) => {
-    const paise = toPaise(amount);
-    if (!paise) {
+    // As typed: the server reads the rupees and says when it can't.
+    const typed = amount.trim().replace(/^₹\s*/, "");
+    if (!typed) {
       setErr("Enter how much, like 500.");
       setMsg("");
       return;
     }
     change(
-      () => recordSettlement(youPaid, paise),
+      async () => {
+        await recordSettlement(youPaid, typed, note.trim() || undefined);
+        setNote("");
+      },
       youPaid
-        ? `Noted: you paid ${partner ?? "them"} back ${rupees(paise, currency)}.`
-        : `Noted: ${partner ?? "they"} paid you back ${rupees(paise, currency)}.`,
+        ? `Noted: you paid ${partner ?? "them"} back ${currency}${typed}.`
+        : `Noted: ${partner ?? "they"} paid you back ${currency}${typed}.`,
     );
   };
 
@@ -366,6 +339,20 @@ function SettleCard({
               />
             </div>
           </div>
+          <div className="field">
+            <label htmlFor="settle-note">
+              Note <span className="soft">optional</span>
+            </label>
+            <input
+              id="settle-note"
+              className="set-input"
+              type="text"
+              maxLength={200}
+              placeholder="e.g. dinner on the 12th"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+            />
+          </div>
           <div className="set-row">
             <button
               type="button"
@@ -407,7 +394,7 @@ function SettleCard({
                       {rupees(s.amount_paise, currency)}
                       {s.note ? `, ${s.note}` : ""}
                     </span>
-                    <span className="soft">{s.on_day}</span>
+                    <span className="soft">{shortDate(s.on_day)}</span>
                     <button
                       type="button"
                       className="btn"
@@ -416,7 +403,7 @@ function SettleCard({
                         window.confirm("Remove this repayment?") &&
                         removeOne(s.id)
                       }
-                      aria-label={`Remove the repayment of ${rupees(s.amount_paise, currency)} on ${s.on_day}`}
+                      aria-label={`Remove the repayment of ${rupees(s.amount_paise, currency)} on ${shortDate(s.on_day)}`}
                     >
                       Remove
                     </button>

@@ -1,16 +1,16 @@
-// A client for the joy API. It reads with GET, and writes only to WRITE_PATHS (a report, a new
-// transaction, the parser, dismissing an inbox item, tagging a payee's untagged rows) and WRITE_PATTERNS
-// (filling in the blanks of a hand-marked day's slip); no other path can be
-// written, whatever a tool asks for. It never deletes a transaction, and only ever fills a blank category
-// (the payee endpoint skips rows that are already tagged or locked). Auth is a bearer token: either JOY_TOKEN, or a
-// sign-in with JOY_USERNAME / JOY_PASSWORD (renewed automatically when the server answers 401).
-// Nothing here logs a path, a token or a password.
+// A client for joy's API (next). It reads with GET, and writes only to WRITE_PATHS and WRITE_PATTERNS:
+// a transaction's category, a reserve credit's purpose, an account's balance, the bank-text parser,
+// clearing an inbox item, linking Dates payments to a date, filling in or editing a hand-marked day's slip,
+// merging a jar slip into one, a fixed payment (added or changed, never deleted), a card's statement and due days, a transaction
+// typed in or fixed, and a payee's untagged rows tagged. No other path can be written, whatever a
+// tool asks for. It never deletes a transaction.
+// Auth is the caller's own scoped API token (JOY_TOKEN, or the remote caller's Bearer): the server
+// checks its scopes per path and audits every write. There is no password sign-in.
+// Nothing here logs a path or a token.
 
 export interface ClientConfig {
   baseUrl: string;
-  token?: string;
-  username?: string;
-  password?: string;
+  token: string;
   fetch?: typeof fetch;
 }
 
@@ -27,47 +27,22 @@ export function configFromEnv(
   env: Record<string, string | undefined> = process.env,
 ): ClientConfig {
   const baseUrl = (env.JOY_URL ?? "https://joy.fly.dev").replace(/\/+$/, "");
-  const cfg: ClientConfig = {
-    baseUrl,
-    token: env.JOY_TOKEN,
-    username: env.JOY_USERNAME,
-    password: env.JOY_PASSWORD,
-  };
-  if (!cfg.token && !(cfg.username && cfg.password)) {
-    throw new JoyError(
-      "Set JOY_TOKEN, or JOY_USERNAME and JOY_PASSWORD (and optionally JOY_URL).",
-    );
-  }
-  return cfg;
+  if (!env.JOY_TOKEN)
+    throw new JoyError("Set JOY_TOKEN to a scoped API token (and optionally JOY_URL).");
+  return { baseUrl, token: env.JOY_TOKEN };
 }
 
 export class JoyClient {
-  private token?: string;
   private readonly doFetch: typeof fetch;
 
   constructor(private readonly cfg: ClientConfig) {
-    this.token = cfg.token;
     this.doFetch = cfg.fetch ?? fetch;
   }
 
-  private async login(): Promise<string> {
-    const { username, password } = this.cfg;
-    if (!username || !password)
-      throw new JoyError(
-        "Session expired and no JOY_USERNAME/JOY_PASSWORD to sign in again.",
-        401,
-      );
-    const res = await this.doFetch(`${this.cfg.baseUrl}/api/common/login`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ user_name: username, user_password: password }),
-    });
-    if (!res.ok)
-      throw new JoyError(`Sign-in failed (${res.status}).`, res.status);
-    const body = (await res.json()) as { access_token?: string };
-    if (!body.access_token) throw new JoyError("Sign-in returned no token.");
-    this.token = body.access_token;
-    return this.token;
+  /** Who this client reads as (server and token), for caching one person's data apart from
+   * another's. It holds the token: hash it before keeping it anywhere. */
+  get identity(): string {
+    return `${this.cfg.baseUrl}\n${this.cfg.token}`;
   }
 
   /** GET `path` (must start with /api/) and return the parsed JSON. */
@@ -85,34 +60,33 @@ export class JoyClient {
 
   /**
    * POST to one of the few paths the connector may write (`writable`), always with an Idempotency-Key,
-   * so a retry or a second run is done once. Any other path is refused before a request is made.
+   * so a retry or a second run is done once. `anyway` saves what joy refused as entered twice. Any other path is refused before a request is made.
    */
-  async post(path: string, body: unknown, key: string): Promise<unknown> {
+  async post(path: string, body: unknown, key: string, anyway = false): Promise<unknown> {
     if (!writable(path)) throw new JoyError("That path cannot be written.");
     if (!key) throw new JoyError("A write needs an idempotency key.");
     return this.send(new URL(this.cfg.baseUrl + path), {
       method: "POST",
-      headers: { "content-type": "application/json", "idempotency-key": key },
+      headers: { "content-type": "application/json", "idempotency-key": key, ...(anyway ? { "x-add-anyway": "1" } : {}) },
       body: JSON.stringify(body),
     });
   }
 
-  /** Sends with the bearer token (signing in again once on a 401) and returns the JSON. A 404 is always
-   * plain "Not found." (a sealed surprise must look like nothing); other failures carry joy's message. */
+  /** Sends with the bearer token and returns the JSON. A 404 is always plain "Not found." (a sealed
+   * surprise must look like nothing); other failures carry joy's message. */
   private async send(url: URL, init: RequestInit): Promise<unknown> {
-    const attempt = async (token: string) =>
-      this.doFetch(url, {
-        ...init,
-        headers: { ...(init.headers as Record<string, string>), authorization: `Bearer ${token}` },
-      });
-    let res = await attempt(this.token ?? (await this.login()));
-    if (res.status === 401 && this.cfg.username)
-      res = await attempt(await this.login());
+    const res = await this.doFetch(url, {
+      ...init,
+      headers: { ...(init.headers as Record<string, string>), authorization: `Bearer ${this.cfg.token}` },
+    });
     if (res.status === 404) throw new JoyError("Not found.", 404);
     if (!res.ok) {
       const why = await res
         .json()
-        .then((b) => (b as { message?: string } | null)?.message)
+        .then((b) => {
+          const { message, code } = (b ?? {}) as { message?: string; code?: string };
+          return code === "duplicate" ? `${message} Ask the person: if both are real, call again with add_anyway.` : message;
+        })
         .catch(() => undefined);
       throw new JoyError(why || `The joy server answered ${res.status}.`, res.status);
     }
@@ -120,23 +94,47 @@ export class JoyClient {
   }
 }
 
-/** Everything the connector can write: a report, a new transaction, the server's own parser, clearing an inbox item,
- * and giving one payee's uncategorised rows a category. */
+/** Everything the connector can write (preflight F-I12: the cutover's write tools, D10, plus "Can I
+ * afford it?", a POST that changes nothing). */
 export const WRITE_PATHS = [
-  "/api/analyses",
-  "/api/ingest/transactions/create",
-  "/api/ingest/parse",
-  "/api/ingest/unrecognized/dismiss",
-  "/api/ingest/payees/categorize",
-  // One transaction's category (money_set_category), a reserve credit's purpose
-  // (money_set_transfer_purpose) and "Can I afford it?" (a POST that changes nothing).
+  // money_set_category and money_fix_transaction: one transaction's category, amount, day or payee.
   "/api/ingest/transactions/update",
+  // money_add_transaction: one transaction typed by hand.
+  "/api/ingest/transactions/create",
+  // money_categorize_payee: a payee's untagged rows.
+  "/api/ingest/payees/categorize",
+  // money_payee_rule: how a remembered payee is filed from now on.
+  "/api/ingest/rules/set",
+  // money_set_transfer_purpose: what a reserve credit was for.
   "/api/moves/purpose",
+  // money_set_balance: what an account holds now.
+  "/api/account/update_balance",
+  // money_parse_text: joy's own bank-text parser.
+  "/api/ingest/parse",
+  // money_dismiss_unrecognized: clearing an inbox item.
+  "/api/ingest/unrecognized/dismiss",
+  // dates_create_custom and dates_link_transactions: Dates payments made one date.
+  "/api/dates/groups/confirm",
+  // money_can_i_spend: a question, not a change.
   "/api/plan/afford",
+  // money_payment_save and money_payment_end: a fixed payment (ending one never deletes it).
+  "/api/plan/commitment/create",
+  "/api/plan/commitment/update",
+  // money_payment_delete: a fixed payment removed for good (switched-off duplicates).
+  "/api/plan/commitment/delete",
+  // money_goal_save, money_goal_put_away, money_goal_skip: a goal changed, put away or skipped.
+  "/api/goals/update",
+  "/api/goals/archive",
+  "/api/goals/skip",
+  // money_card_days: a card's statement and due day (the rest of the card is sent back as read).
+  "/api/card/update",
+  // money_card_days and money_card_bill read a card through POSTs that change nothing.
+  "/api/card/get_card",
+  "/api/card/breakdown",
 ];
-/** Writes whose path carries an id: filling in a hand-marked day's slip (the server only fills blanks,
- * and only on a day marked by hand). */
-export const WRITE_PATTERNS = [/^\/api\/dates\/slips\/\d+\/dress$/];
+/** Writes whose path carries an id: filling in or editing a hand-marked day's slip, and merging a jar slip
+ * into one (the server allows both only on a day marked by hand, and archives the jar slip, never deletes it). */
+export const WRITE_PATTERNS = [/^\/api\/dates\/slips\/\d+\/(dress|merge)$/];
 
 export const writable = (path: string) =>
   WRITE_PATHS.includes(path) || WRITE_PATTERNS.some((re) => re.test(path));

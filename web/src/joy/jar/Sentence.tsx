@@ -4,9 +4,9 @@
 // fieldset whose legend names the group), drawn as Joy's pen-circle by the CSS.
 import { useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
-import { formatINR, toPaise } from "@/utils/money";
+
 import type { DecideView, Opt } from "./api";
-import { toggleSetting, toggleStart, type Filters } from "./form";
+import { budgetLabel, toggleSetting, toggleStart, type Filters } from "./form";
 
 const SETTING_WORDS: Record<string, string> = {
   day_trip: "a day trip",
@@ -75,8 +75,8 @@ export default function Sentence({
   const bothIn = v.middle.both_in;
   const selectedWhen = v.whens.find((o) => o.value === f.when)?.label ?? "Tonight";
   const selectedMood = v.tags.find((o) => o.value === f.tag)?.label ?? "Any mood";
-  const budgetPaise = toPaise(f.budget);
-  const budgetLabel = budgetPaise && budgetPaise > 0 ? formatINR(budgetPaise) : "Any budget";
+  // The budget as typed, when it is one the server reads; else any budget.
+  const budget = budgetLabel(f.budget);
   const preferenceCount = [
     f.settings.length > 0,
     f.max_duration !== "",
@@ -159,7 +159,7 @@ export default function Sentence({
         <summary>
           <span className="jar-preferences-copy">
             <strong>Make it fit tonight</strong>
-            <span>{selectedWhen} · {budgetLabel} · {selectedMood}</span>
+            <span>{selectedWhen} · {budget} · {selectedMood}</span>
           </span>
           <span className="jar-preferences-action">
             <span className="visually-hidden">{preferenceCount ? `${preferenceCount} set` : "Preferences"}</span>

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { renderPage } from "@/test/page";
 
 import { KeptContext, type KeptCtx } from "./ctx";
 import { SealedSlip, Slip } from "./Slip";
@@ -59,6 +59,7 @@ beforeEach(() => {
       url: String(url),
       body: init?.body ? JSON.parse(String(init.body)) : undefined,
     });
+    if (String(url).endsWith("/candidates")) return Response.json({ candidates: [] });
     return new Response(JSON.stringify({ ok: true, to: "/joy/kept" }), {
       status: 200,
     });
@@ -80,12 +81,10 @@ function view(ui: React.ReactNode) {
       revealedId = id;
     },
   };
-  return render(
-    <MemoryRouter>
-      <KeptContext.Provider value={ctx}>
-        <ol>{ui}</ol>
-      </KeptContext.Provider>
-    </MemoryRouter>,
+  return renderPage(
+    <KeptContext.Provider value={ctx}>
+      <ol>{ui}</ol>
+    </KeptContext.Provider>,
   );
 }
 
@@ -144,9 +143,23 @@ describe("a surprise on Kept", () => {
 });
 
 describe("what a kept date offers", () => {
+  test("opens the fields and photo controls together, with date removal last", () => {
+    const { container } = view(<Slip h={kept({
+      photos: [{ id: 1, url: "/p/1" }, { id: 2, url: "/p/2" }],
+      cabs: [{ name: "A", fare: "100" }],
+    })} index={0} />);
+    expect(container.querySelector("details")).toBeNull();
+    expect(screen.getByLabelText("The day it happened")).toBeTruthy();
+    expect(screen.getByLabelText("When is it?")).toBeTruthy();
+    expect(screen.getByLabelText("A’s cab fare, one way")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Make photo 2 of 2 the main photo" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Remove photo 1 of 2" })).toBeTruthy();
+    expect(screen.getAllByRole("button").at(-1)).toHaveTextContent("Remove from Kept");
+  });
+
   test("saving what it cost posts the amount to that date, and whether to fix the estimate", async () => {
     view(<Slip h={kept()} index={0} />);
-    fireEvent.click(screen.getByText("What did it cost?"));
+    expect(screen.queryByText("More")).toBeNull();
     fireEvent.change(
       screen.getByLabelText(/what did the plan itself cost/i),
       { target: { value: " 2400 " } },
@@ -168,7 +181,7 @@ describe("what a kept date offers", () => {
   test("removing it from Kept asks first, and only then posts the delete", async () => {
     const confirm = spyOn(window, "confirm").mockImplementation(() => false);
     view(<Slip h={kept()} index={0} />);
-    const yes = screen.getByRole("button", { name: "Yes, remove it" });
+    const yes = screen.getByRole("button", { name: /Remove from Kept/ });
 
     fireEvent.click(yes);
     expect(confirm).toHaveBeenCalledTimes(1);
@@ -179,5 +192,47 @@ describe("what a kept date offers", () => {
     await waitFor(() => expect(posted("/history/12/delete")).toHaveLength(1));
     await waitFor(() => expect(finished).toHaveLength(1));
     confirm.mockRestore();
+  });
+});
+
+describe("a recent or planned date", () => {
+  test("our lines and Add photos show without Change this date", () => {
+    view(<Slip h={kept()} compact index={0} />);
+    expect(screen.getByRole("heading", { name: "our lines" })).toBeTruthy();
+    expect(screen.getByText("Add photos")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Change this date" })).toBeTruthy();
+  });
+});
+
+describe("changing the time of a kept date", () => {
+  test("an expected cost goes with the time", async () => {
+    view(<Slip h={kept({ planned_label: "Sat 9 Nov", planned_input: "2026-11-09T19:00", pair_ids: "12" })} compact index={0} />);
+    expect(screen.queryByLabelText("When is it?")).toBeNull();
+    expect(calls).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Change this date" }));
+    expect(screen.getByLabelText("The day it happened")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/what do you expect it to cost/i), {
+      target: { value: " 7000 " },
+    });
+    fireEvent.submit(screen.getByLabelText("When is it?").closest("form")!);
+    await waitFor(() => expect(posted("/history/when")).toHaveLength(1));
+    expect(posted("/history/when")[0]!.body).toEqual({
+      ids: "12",
+      at: "2026-11-09T19:00",
+      cost: "7000",
+    });
+  });
+
+  test("a planned date can stop sharing its link; one with no time has nothing to stop", async () => {
+    const { unmount } = view(
+      <Slip h={kept({ planned_label: "Sat 9 Nov", planned_input: "2026-11-09T19:00" })} index={0} />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Stop sharing the envelope link" }),
+    );
+    await waitFor(() => expect(posted("/history/12/unshare")).toHaveLength(1));
+    unmount();
+    view(<Slip h={kept()} index={0} />);
+    expect(screen.queryByRole("button", { name: /stop sharing/i })).toBeNull();
   });
 });

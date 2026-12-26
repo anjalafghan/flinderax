@@ -1,78 +1,113 @@
-//! Shared harness for integration tests: an in-memory migrated app, sign-up/sign-in (bearer token
-//! or the web `joy_session` cookie) and JSON request helpers.
-//!
-//! Every module of the API test binary shares this: the environment, the sign-up counter (client
-//! addresses must not repeat, because the rate limiter is process-wide) and the migrated template
-//! database. Older modules keep their own request helpers on top of it; new ones should use `TestApp`.
+//! Shared harness for the API tests: an in-memory migrated database with the router on top, and
+//! JSON request helpers. Every module of the API test binary shares the migrated template.
 #![allow(dead_code)]
-
-use std::sync::{
-    Arc, Once,
-    atomic::{AtomicUsize, Ordering},
-};
 
 use axum::{
     Router,
     body::{Body, to_bytes},
     http::{HeaderMap, Method, Request, StatusCode},
 };
-use joy::{app::build_router, models::AppState};
-use rusty_paseto::prelude::{Key, PasetoSymmetricKey};
-use serde_json::{Value, json};
-use sqlx::{
-    SqlitePool,
-    sqlite::{SqliteOwnedBuf, SqlitePoolOptions},
-};
-use tokio::sync::OnceCell;
+use joy::{http::build_router_with, state::AppState};
+use serde_json::Value;
+use sqlx::SqlitePool;
 use tower::ServiceExt;
 
-pub const SIGNUP_CODE: &str = "test-signup-code";
-pub const PASSWORD: &str = "correct horse";
+/// Numbers every sign-up in the binary, so names and client addresses never repeat across modules
+/// (the ported Jar tests sign up from `10.88.x.y` addresses built from it).
+pub static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
 
-/// Numbers every sign-up in the binary, so names and client addresses never repeat across modules.
-pub static COUNTER: AtomicUsize = AtomicUsize::new(1);
-
-static ENV: Once = Once::new();
-static TEMPLATE: OnceCell<Vec<u8>> = OnceCell::const_new();
-
-/// Process-wide settings every test relies on, set once before any request reads them.
-pub fn init_env() {
-    ENV.call_once(|| {
-        let photos = std::env::temp_dir().join(format!("joy-api-tests-{}", std::process::id()));
-        // Safety: set once, before any request reads them; no test writes these again.
-        unsafe {
-            std::env::set_var("SIGNUP_CODE", SIGNUP_CODE);
-            std::env::set_var("JOY_PHOTOS_DIR", photos);
-        }
-    });
-}
-
-/// A fresh, fully migrated in-memory database. The migrations run once per binary into a template;
-/// every connection starts as a copy of it (SQLite serialize/deserialize), which is far cheaper
-/// than migrating per test.
+/// A fresh, fully migrated in-memory database of its own: the lib's one template, copied.
 pub async fn db() -> SqlitePool {
-    let bytes: &'static [u8] = TEMPLATE
-        .get_or_init(|| async {
-            let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
-            sqlx::migrate!().run(&pool).await.unwrap();
-            let mut conn = pool.acquire().await.unwrap();
-            let bytes = conn.serialize(None).await.unwrap().to_vec();
-            drop(conn);
-            pool.close().await;
-            bytes
-        })
-        .await;
-    SqlitePoolOptions::new()
-        .max_connections(1)
-        .after_connect(move |conn, _| {
-            Box::pin(async move { conn.deserialize(None, SqliteOwnedBuf::try_from(bytes).expect("template"), false).await })
-        })
-        .connect("sqlite::memory:")
-        .await
-        .unwrap()
+    joy::test_support::db().await
 }
 
-/// A migrated in-memory database with the router on top of it.
+/// A new app over a database of its own.
+pub async fn app() -> TestApp {
+    app_with(|s| s, |_| Router::new()).await
+}
+
+/// A new app whose state `tweak` adjusts, with `extra` routes (built over the final state) mounted
+/// in the API beside the real ones, under the same headers and layers.
+pub async fn app_with(tweak: impl FnOnce(AppState) -> AppState, extra: impl FnOnce(&AppState) -> Router) -> TestApp {
+    let db = db().await;
+    let state = tweak(AppState::for_tests(db.clone()));
+    let extra = extra(&state);
+    TestApp { app: build_router_with(state, extra), db }
+}
+
+/// A new app with its clock stopped at `at`: over `db` when given (a second app on a test's
+/// database, at another instant), else over a database of its own.
+pub async fn app_at(db: Option<SqlitePool>, at: time::OffsetDateTime) -> TestApp {
+    match db {
+        None => app_with(|s| s.at(at), |_| Router::new()).await,
+        Some(db) => TestApp { app: build_router_with(AppState::for_tests(db.clone()).at(at), Router::new()), db },
+    }
+}
+
+/// A new person (`prefix` and a number) signed up on `t`'s database under the real clock, by an
+/// app of its own: `t`'s clock may be pinned, and a login's token is checked against the real time.
+pub async fn real_person(t: &TestApp, prefix: &str) -> Session {
+    let real = TestApp { app: build_router_with(AppState::for_tests(t.db.clone()), Router::new()), db: t.db.clone() };
+    real.sign_up(&format!("{prefix}{}", COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed))).await
+}
+
+/// The hands of a test clock: [`Hands::set`] moves it, and `None` reads the real time.
+#[derive(Clone, Default)]
+pub struct Hands(std::sync::Arc<std::sync::Mutex<Option<time::OffsetDateTime>>>);
+
+impl Hands {
+    pub fn set(&self, at: Option<time::OffsetDateTime>) {
+        *self.0.lock().unwrap() = at;
+    }
+
+    pub fn get(&self) -> Option<time::OffsetDateTime> {
+        *self.0.lock().unwrap()
+    }
+
+    /// Signs `name` up on `t` under the real clock (a login's token is checked against the real
+    /// time), then puts the hands back where they were.
+    pub async fn sign_up_real(&self, t: &TestApp, name: &str) -> Session {
+        let was = self.get();
+        self.set(None);
+        let s = t.sign_up(name).await;
+        self.set(was);
+        s
+    }
+}
+
+/// A new app over a database of its own whose clock stands at `at` until the test moves it with
+/// the returned hands. One router for a test that walks through several instants: a debug build
+/// takes ~6 ms to build each router, more than the requests of a step.
+pub async fn app_moving(at: time::OffsetDateTime) -> (TestApp, Hands) {
+    let hands = Hands::default();
+    hands.set(Some(at));
+    let h = hands.clone();
+    let t = app_with(move |mut s| {
+        s.clock = std::sync::Arc::new(move || h.get().unwrap_or_else(joy::time::now_utc));
+        s
+    }, |_| Router::new())
+    .await;
+    (t, hands)
+}
+
+/// The sign-up code `AppState::for_tests` expects.
+pub const SIGNUP_CODE: &str = "test-signup-code";
+pub const PASSWORD: &str = "correct horse battery";
+
+/// A signed-in person: the cookie header value and the same token for `Authorization: Bearer`.
+pub struct Session {
+    pub user_id: String,
+    pub token: String,
+    pub cookie: String,
+}
+
+impl Session {
+    pub fn bearer(&self) -> String {
+        format!("Bearer {}", self.token)
+    }
+}
+
+#[derive(Clone)]
 pub struct TestApp {
     pub app: Router,
     pub db: SqlitePool,
@@ -82,50 +117,22 @@ pub struct TestApp {
 pub struct Res {
     pub status: StatusCode,
     pub headers: HeaderMap,
+    /// The body as JSON, or `Null` when it isn't JSON.
     pub json: Value,
     pub text: String,
 }
 
-/// A signed-in user: both credentials the API accepts.
-pub struct Session {
-    pub user_name: String,
-    /// Bearer token (for scripts).
-    pub token: String,
-    /// `joy_session=<token>` as a `Cookie` header value (for the web app).
-    pub cookie: String,
-}
-
 impl TestApp {
-    pub async fn new() -> Self {
-        init_env();
-        let db = db().await;
-        let key = PasetoSymmetricKey::from(Key::from(&[7u8; 32]));
-        let app = build_router(AppState { db: db.clone(), paseto_key: Arc::new(key) });
-        TestApp { app, db }
-    }
-
-    /// Send a request; `auth` is a bearer token. Every call gets a fixed client address.
-    pub async fn call(&self, method: Method, path: &str, auth: Option<&str>, body: Option<Value>) -> Res {
-        let mut req = Request::builder().method(method).uri(path).header("fly-client-ip", "10.99.0.1");
-        if let Some(t) = auth {
-            req = req.header("authorization", format!("Bearer {t}"));
+    /// Send a request with these extra headers. Every call gets a fixed client address unless
+    /// `headers` names one (`fly-client-ip`).
+    pub async fn call(&self, method: Method, path: &str, headers: &[(&str, &str)], body: Option<Value>) -> Res {
+        let mut req = Request::builder().method(method).uri(path);
+        if !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("fly-client-ip")) {
+            req = req.header("fly-client-ip", "10.99.0.1");
         }
-        self.send(req, body).await
-    }
-
-    /// Like `call`, but authenticated the way the web app is: by cookie, with `X-Joy: 1` so unsafe
-    /// methods are accepted.
-    pub async fn call_cookie(&self, method: Method, path: &str, cookie: &str, body: Option<Value>) -> Res {
-        let req = Request::builder()
-            .method(method)
-            .uri(path)
-            .header("fly-client-ip", "10.99.0.1")
-            .header("cookie", cookie)
-            .header("x-joy", "1");
-        self.send(req, body).await
-    }
-
-    async fn send(&self, req: axum::http::request::Builder, body: Option<Value>) -> Res {
+        for (k, v) in headers {
+            req = req.header(*k, *v);
+        }
         let req = match body {
             Some(b) => req.header("content-type", "application/json").body(Body::from(b.to_string())),
             None => req.body(Body::empty()),
@@ -138,40 +145,30 @@ impl TestApp {
         Res { status, headers, json: serde_json::from_str(&text).unwrap_or(Value::Null), text }
     }
 
-    pub async fn get(&self, path: &str, token: &str) -> Res {
-        self.call(Method::GET, path, Some(token), None).await
+    pub async fn get(&self, path: &str) -> Res {
+        self.call(Method::GET, path, &[], None).await
     }
 
-    pub async fn post(&self, path: &str, token: &str, body: Value) -> Res {
-        self.call(Method::POST, path, Some(token), Some(body)).await
+    pub async fn post(&self, path: &str, body: Value) -> Res {
+        self.call(Method::POST, path, &[], Some(body)).await
     }
 
-    /// Register and sign in a fresh user (each from its own client address: sign-ups are
-    /// rate-limited per address).
-    pub async fn session(&self, label: &str) -> Session {
-        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
-        let (name, ip) = (format!("{label}{n}"), format!("10.88.{}.{}", n / 250, n % 250));
-        let creds = json!({"user_name": name, "user_password": PASSWORD, "signup_code": SIGNUP_CODE});
-        let mut token = String::new();
-        for path in ["/api/common/register", "/api/common/login"] {
-            let req = Request::post(path)
-                .header("content-type", "application/json")
-                .header("fly-client-ip", &ip)
-                .body(Body::from(creds.to_string()))
-                .unwrap();
-            let res = self.app.clone().oneshot(req).await.unwrap();
-            assert_eq!(res.status(), StatusCode::OK, "{path}");
-            if path.ends_with("login") {
-                let bytes = to_bytes(res.into_body(), usize::MAX).await.unwrap();
-                token = serde_json::from_slice::<Value>(&bytes).unwrap()["access_token"].as_str().unwrap().to_string();
-            }
-        }
-        Session { user_name: name, cookie: format!("joy_session={token}"), token }
+    pub async fn register(&self, name: &str, password: &str) -> Res {
+        self.post("/api/common/register", serde_json::json!({"user_name": name, "user_password": password, "signup_code": SIGNUP_CODE})).await
     }
 
-    /// Just the bearer token of a fresh user.
-    pub async fn user(&self, label: &str) -> String {
-        self.session(label).await.token
+    pub async fn login(&self, name: &str, password: &str) -> Res {
+        self.post("/api/common/login", serde_json::json!({"user_name": name, "user_password": password})).await
+    }
+
+    /// Registers `name` and signs in.
+    pub async fn sign_up(&self, name: &str) -> Session {
+        assert_eq!(self.register(name, PASSWORD).await.status, StatusCode::OK, "register {name}");
+        let res = self.login(name, PASSWORD).await;
+        assert_eq!(res.status, StatusCode::OK, "login {name}: {}", res.text);
+        let token = res.json["access_token"].as_str().unwrap().to_string();
+        let user_id = sqlx::query_scalar("SELECT user_id FROM users WHERE user_name = ?").bind(name).fetch_one(&self.db).await.unwrap();
+        Session { user_id, cookie: format!("joy_session={token}"), token }
     }
 
     pub async fn exec(&self, sql: &str) {
@@ -179,10 +176,6 @@ impl TestApp {
     }
 
     pub async fn scalar(&self, sql: &str) -> i64 {
-        sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).fetch_one(&self.db).await.unwrap()
-    }
-
-    pub async fn text(&self, sql: &str) -> String {
         sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).fetch_one(&self.db).await.unwrap()
     }
 }

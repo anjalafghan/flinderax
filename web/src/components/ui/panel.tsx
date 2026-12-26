@@ -4,6 +4,7 @@
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import { Link } from "react-router-dom";
 
+import { useFrom } from "@/motion/useFrom";
 import { cn } from "@/utils/cn";
 import { ACCENT, type Accent } from "@/components/ui/accent";
 
@@ -70,7 +71,7 @@ export function SectionHead({
   className?: string;
 }) {
   return (
-    <div className={cn("flex items-baseline justify-between gap-4", className)}>
+    <div className={cn("flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1", className)}>
       <Tag id={id} className="m-0 text-section-title text-foreground">
         {title}
       </Tag>
@@ -81,7 +82,7 @@ export function SectionHead({
 
 /** The outlined pill: card surface, a 1px border in the ink, 12px semibold. */
 export const pillClass =
-  "inline-flex min-h-8 shrink-0 items-center justify-center gap-1.5 rounded-pill border border-foreground bg-card px-3.5 text-label-sm text-foreground no-underline transition-colors duration-180 ease-state hover:bg-raised disabled:opacity-60";
+  "inline-flex min-h-11 shrink-0 items-center md:min-h-8 justify-center gap-1.5 rounded-pill border border-foreground bg-card px-3.5 font-sans text-label-sm text-foreground no-underline transition-colors duration-180 ease-state hover:bg-raised disabled:opacity-60";
 
 /** An outlined pill that goes somewhere ("Open Money", "See the working"). */
 export function PillLink({ to, className, children }: { to: string; className?: string; children: ReactNode }) {
@@ -89,6 +90,40 @@ export function PillLink({ to, className, children }: { to: string; className?: 
     <Link to={to} viewTransition className={cn(pillClass, className)}>
       {children}
     </Link>
+  );
+}
+
+/** The one way back from a page to the one above it, always first on the page: "← Budget". */
+export function BackLink({ to, children }: { to: string; children: string }) {
+  return (
+    <Link to={to} viewTransition className="inline-flex min-h-11 items-center gap-1.5 self-start text-label-md text-muted-foreground no-underline hover:text-foreground">
+      <span aria-hidden>←</span> {children}
+    </Link>
+  );
+}
+
+/** A KPI card: a dotted eyebrow, one big figure, a quiet line under it. */
+export function Kpi({
+  label,
+  dot,
+  value,
+  note,
+  noteClass,
+  className,
+}: {
+  label: ReactNode;
+  dot?: Accent;
+  value: ReactNode;
+  note?: ReactNode;
+  noteClass?: string;
+  className?: string;
+}) {
+  return (
+    <div className={cn("flex h-full min-w-0 flex-col justify-start gap-1.5 rounded-card border border-separator bg-card p-4 md:justify-between md:gap-2 md:p-5", className)}>
+      <Eyebrow dot={dot}>{label}</Eyebrow>
+      <p className="m-0 font-metric text-section-title font-bold tabular-nums text-foreground md:text-metric-xl">{value}</p>
+      {note != null && <p className={cn("m-0 text-body-sm text-muted-foreground", noteClass)}>{note}</p>}
+    </div>
   );
 }
 
@@ -124,16 +159,19 @@ export function Bar({
   accent = "ink",
   className,
   track = "bg-raised",
+  id,
 }: {
   pct: number;
   accent?: Accent;
   className?: string;
   track?: string;
+  /** Names the bar, so it moves from where it was when last on screen. */
+  id?: string;
 }) {
-  const w = Math.max(0, Math.min(100, pct));
+  const w = useFrom(id, Math.max(0, Math.min(100, pct)));
   return (
     <span aria-hidden className={cn("block h-1.5 overflow-hidden rounded-pill", track, className)}>
-      <span className={cn("block h-full rounded-pill transition-[width] duration-180 ease-state", ACCENT[accent])} style={{ width: `${w}%` }} />
+      <span className={cn("slide-to block h-full rounded-pill", ACCENT[accent])} style={{ width: `${w}%` }} />
     </span>
   );
 }

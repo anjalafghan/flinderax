@@ -31,3 +31,8 @@ kotak_sent|VM-KOTAKB|D:12000|Sent Rs.120.00 from Kotak Bank AC X1234 to merchant
 kotak_received|VM-KOTAKB|C:50000|Received Rs.500.00 in your Kotak Bank AC X1234 from friend@okaxis on 01-11-26.UPI Ref:430512345679.
 kotak_card_spend|VM-KOTAKB|D:89900|Rs.899.00 spent on Kotak Bank Credit Card XX1234 at NETFLIX on 09-11-26. Avl limit Rs 41,101.00
 kotak_otp|VM-KOTAKB|-|Your OTP for Kotak Bank transaction is 654321. Do not share it with anyone.
+# A failed payment whose money left anyway (its reversal is due), the reversal itself, and one that never moved.
+hdfc_failed_but_debited|VM-HDFCBK|D:145000|Rs 1450.00 has been debited from A/c XX1234 for UPI txn to rahul.k@okaxis but the transaction failed. It will be reversed within 1 working day.
+hdfc_failed_reversal|VM-HDFCBK|C:145000|Rs 1450.00 credited to A/c XX1234 on 02-11-26 as reversal of failed UPI txn Ref 430512345690.
+icici_failed_not_debited|VM-ICICIB|-|UPI txn of Rs 500.00 to shop@okicici failed. Amount was not debited from your account.
+sbi_declined|JD-SBIINB|-|Your SBI Card ending 1234 transaction of Rs 2,500.00 at MYNTRA was declined.

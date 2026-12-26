@@ -1,0 +1,21 @@
+diff --git a/src/handlers/common.rs b/src/handlers/common.rs
+index 49d7f4e..7530b39 100644
+--- a/src/handlers/common.rs
++++ b/src/handlers/common.rs
+@@ -89,7 +89,15 @@ pub fn utc_offset_minutes() -> i64 {
+ 
+ /// The local time of day now, "HH:MM".
+ fn now_local() -> OffsetDateTime {
+-    OffsetDateTime::now_utc() + Duration::minutes(utc_offset_minutes())
++    let real = OffsetDateTime::now_utc() + Duration::minutes(utc_offset_minutes());
++    // TEST HARNESS ONLY: a file naming "YYYY-MM-DD" moves today's date, keeping the time of day.
++    if let Ok(path) = std::env::var("JOY_FAKE_TODAY_FILE")
++        && let Ok(s) = std::fs::read_to_string(path)
++        && let Some(d) = crate::planner::dates::parse_ymd(s.trim())
++    {
++        return real.replace_date(d);
++    }
++    real
+ }
+ 
+ pub fn now_local_hm() -> String {

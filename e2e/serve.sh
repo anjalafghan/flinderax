@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# Starts a throw-away joy server for the browser tests: a fresh database, the built web app, port 3123.
+# A throw-away server for the browser tests: a fresh database, the built web/, port 3124.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 rm -rf e2e/.tmp && mkdir -p e2e/.tmp
-bun run build >/dev/null
-SQLX_OFFLINE=true cargo build --bin joy
-export PORT=3123
+bun run --cwd web build >/dev/null
+# check.sh --e2e has just built the binary (with the Rust tests, whose cargo lock it would wait for).
+if [ -z "${NEXT_E2E_BUILT:-}" ]; then SQLX_OFFLINE=true cargo build --bin joy; fi
+export PORT="${NEXT_E2E_PORT:-3124}"
 export DATABASE_URL="sqlite://$PWD/e2e/.tmp/e2e.db?mode=rwc"
 export JOY_PHOTOS_DIR="$PWD/e2e/.tmp/photos"
 export PASETO_KEY="$(head -c 32 /dev/zero | base64)"
 export SIGNUP_CODE="e2e-code"
 export TZ="Asia/Kolkata"
 export STATIC_DIR="$PWD/web/dist"
-exec target/debug/joy
+exec "${CARGO_TARGET_DIR:-target}/debug/joy" serve

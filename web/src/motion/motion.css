@@ -1,0 +1,34 @@
+/* Bigger motion (docs/design.md, "Motion"): connected pages and money that shows its change. */
+
+/* ── connected pages ── the bars stay put, the page moves, a named thing grows into its page */
+@media (max-width: 1023px) {
+  nav.tab-bar { view-transition-name: tab-bar; }
+  header.phone-bar { view-transition-name: phone-bar; }
+}
+/* The next tap lands on the page, not on the picture of it still moving. */
+::view-transition { pointer-events: none; }
+::view-transition-group(tab-bar),
+::view-transition-group(phone-bar) { z-index: 10; }
+::view-transition-group(*) { animation-duration: 300ms; animation-timing-function: cubic-bezier(0.3, 0.9, 0.25, 1); }
+html[data-move]::view-transition-old(root) { animation: move-off 140ms cubic-bezier(0.4, 0, 1, 1) both; }
+html[data-move]::view-transition-new(root) { animation: move-on 300ms cubic-bezier(0.2, 0.9, 0.25, 1) both; }
+html[data-move="left"] { --on: 34px, 0; --off: -34px, 0; }
+html[data-move="right"] { --on: -34px, 0; --off: 34px, 0; }
+html[data-move="in"] { --on: 0, 26px; --off: 0, 0; --off-s: 0.975; }
+html[data-move="out"] { --on: 0, 0; --off: 0, 26px; --on-s: 0.975; }
+@keyframes move-off { to { opacity: 0; transform: translate(var(--off)) scale(var(--off-s, 1)); } }
+@keyframes move-on { from { opacity: 0; transform: translate(var(--on)) scale(var(--on-s, 1)); } }
+
+/* ── money that changed ── */
+.roll { position: relative; display: inline-block; white-space: pre; }
+.roll-text { color: transparent; }
+.roll-digits { position: absolute; inset: 0; overflow: visible; }
+.roll-digits > span { display: inline-block; }
+.roll-in { animation: roll-in 360ms cubic-bezier(0.3, 1.5, 0.5, 1) backwards; }
+@keyframes roll-in { from { transform: translateY(-0.45em); opacity: 0.4; } }
+.roll-by { position: absolute; left: calc(100% + 0.5em); top: 0.2em; font: 600 14px/1.4 var(--font-mono); letter-spacing: 0; white-space: nowrap; animation: roll-by 900ms cubic-bezier(0.2, 0.7, 0.3, 1) both; }
+.roll-by::after { content: attr(data-by); }
+@keyframes roll-by { from { transform: translateY(10px); opacity: 0; } 25%, 65% { opacity: 1; } to { transform: translateY(-16px); opacity: 0; } }
+
+/* A bar or ring that moved since it was last seen. */
+.slide-to { transition: flex-grow 700ms cubic-bezier(0.3, 0.9, 0.25, 1), width 700ms cubic-bezier(0.3, 0.9, 0.25, 1), stroke-dasharray 700ms cubic-bezier(0.3, 0.9, 0.25, 1); }

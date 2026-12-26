@@ -76,6 +76,8 @@ describe("notifications in the service worker", () => {
     expect(sw.shown).toHaveLength(1);
     expect(sw.shown[0]?.title).toBe("joy");
     expect(sw.shown[0]?.options.body).toBe("Today: 2 bills.");
+    expect(sw.shown[0]?.options.icon).toBe("/icon-192.png");
+    expect(sw.shown[0]?.options.badge).toBe("/badge-96.png");
     expect(sw.shown[0]?.options.data).toEqual({ url: "/money" });
   });
 

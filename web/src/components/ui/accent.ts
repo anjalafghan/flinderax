@@ -14,15 +14,3 @@ export const ACCENT = {
   line: "bg-separator",
 } as const;
 export type Accent = keyof typeof ACCENT;
-
-/** The same colours as CSS values, for SVG strokes and fills. */
-export const ACCENT_VAR: Record<Accent, string> = {
-  red: "hsl(var(--accent-red))",
-  blue: "hsl(var(--accent-blue))",
-  emerald: "hsl(var(--accent-emerald))",
-  amber: "hsl(var(--accent-amber))",
-  ink: "hsl(var(--foreground))",
-  muted: "hsl(var(--muted-foreground))",
-  shade: "hsl(var(--shade-3))",
-  line: "hsl(var(--separator))",
-};

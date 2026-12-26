@@ -1,0 +1,117 @@
+
+### H0 balance on 1 Jun before any salary text (opening 48,000)
+{"HDFC Salary": 48000.0, "Cash": 0.0}
+
+### H1 balance on 2 Jun, salary not arrived yet
+{"bal": {"HDFC Salary": 48000.0, "Cash": 0.0}, "dash": {"safe_to_spend_paise": 0, "status": "red", "period_label": "June money", "next_income": {"label": "July money", "arrives": "2026-07-01"}}}
+
+### H2 salary SMS on 3 Jun (no Avl bal)
+{"status": "created", "cat": "income", "dir": "credit", "on": "2026-06-03", "card": false, "acct": true, "bal": {"account_name": "HDFC Salary", "balance_paise": 15300000}, "hint": null, "raw": null}
+
+### H3 balance after delayed salary (should be 1,53,000)
+{"HDFC Salary": 153000.0, "Cash": 0.0}
+
+### F1 Netflix charged
+{"status": "created", "cat": "entertainment", "dir": "debit", "on": "2026-06-02", "card": true, "acct": false, "bal": null, "hint": null, "raw": null}
+
+### F2 deactivate Netflix
+[200, {"status": true}]
+
+### F3 June spend still shows Netflix?
+[{"txn_id": "p6keV5QSJiuVDG1Ce1spC", "occurred_on": "2026-06-02", "direction": "debit", "amount_paise": 19900, "merchant": "NETFLIX", "category": "entertainment", "card_id": "qpd1Y7euxC4EgqU2PZC6O", "account_id": null, "source_name": "HDFC Millennia", "last4": "9031", "source": "sms", "created_at": "2026-12-07 12:00:02", "category_locked": false, "note": null}]
+
+### F4 Netflix still in upcoming bills?
+[]
+
+### B1 shoes 3,000
+{"status": "created", "cat": "uncategorized", "dir": "debit", "on": "2026-06-17", "card": true, "acct": false, "bal": null, "hint": null, "raw": null}
+
+### B2 partial refund 1,200
+{"status": "created", "cat": "refund", "dir": "credit", "on": "2026-06-21", "card": true, "acct": false, "bal": null, "hint": null, "raw": null}
+
+### B3 Axis due after partial refund (should be 1,800)
+{"HDFC Millennia": 199.0, "Axis Flipkart": 1800.0}
+
+### B4 insights.refunds (is the refund linked?)
+[]
+
+### C1 20,000 buy
+{"status": "created", "cat": "shopping", "dir": "debit", "on": "2026-06-29", "card": true, "acct": false, "bal": null, "hint": "A big card buy (₹20,000). If you turn it into an EMI, forward the bank's EMI text and joy will count it monthly.", "raw": null}
+
+### C2 bills on 29 Jun
+[{"date": "2026-07-20", "label": "HDFC Millennia bill", "amount_paise": 2019900, "kind": "card_bill", "account_id": "AZdKRI_uzDTXJ0tAusm9X", "covered_paise": 0, "commitment_id": null}]
+
+### C3 bills on 6 Jul (statement generated 5 Jul: due 20,199 on 20 Jul)
+[{"date": "2026-08-01", "label": "Axis Flipkart bill", "amount_paise": 180000, "kind": "card_bill", "account_id": "AZdKRI_uzDTXJ0tAusm9X", "covered_paise": 0, "commitment_id": null}]
+
+### C4 card due on 6 Jul
+{"HDFC Millennia": 20199.0, "Axis Flipkart": 1800.0}
+
+### C5 paid 20 Jul
+{"status": "created", "cat": "transfer", "dir": "credit", "on": "2026-07-20", "card": true, "acct": false, "bal": null, "hint": null, "raw": null}
+
+### C6 card due after payment
+{"HDFC Millennia": 0.0, "Axis Flipkart": 1800.0}
+
+### C7 July spend counts the card payment?
+[{"month": "2026-07", "spent_paise": 0, "by_category": []}]
+
+### D1 30,000 from HDFC
+{"status": "created", "cat": "shopping", "dir": "debit", "on": "2026-07-21", "card": false, "acct": true, "bal": {"account_name": "HDFC Salary", "balance_paise": 22800000}, "hint": null, "raw": null}
+
+### D2 50,000 on card
+{"status": "created", "cat": "shopping", "dir": "debit", "on": "2026-07-21", "card": true, "acct": false, "bal": null, "hint": "A big card buy (₹50,000). If you turn it into an EMI, forward the bank's EMI text and joy will count it monthly.", "raw": null}
+
+### D3 July: is it one 80,000 purchase?
+{"top_merchants": [{"merchant": "CROMA RETAIL", "amount_paise": 8000000, "count": 2}]}
+
+### G1 TV bought
+{"status": "created", "cat": "uncategorized", "dir": "debit", "on": "2026-07-22", "card": true, "acct": false, "bal": null, "hint": "A big card buy (₹48,000). If you turn it into an EMI, forward the bank's EMI text and joy will count it monthly.", "raw": null}
+
+### G2 EMI conversion text
+{"status": "created", "cat": "emi_purchase", "dir": "debit", "on": "2026-07-22", "card": true, "acct": false, "bal": null, "hint": "VIJAY SALES is now an EMI of ₹4,267 a month for 12 months. joy counts the instalments, not the ₹48,000 at once.", "raw": null}
+
+### G3 card breakdown (EMI tracked?)
+{"card_id": "qpd1Y7euxC4EgqU2PZC6O", "card_name": "HDFC Millennia", "due_now_paise": 0, "due_date": "2026-07-20", "next_bill_est_paise": 5426700, "next_statement_date": "2026-08-05", "next_due_date": "2026-08-20", "loan_not_due_paise": 4373300, "last_updated": "2026-12-07T12:00:06Z", "pay_from_account_id": "AZdKRI_uzDTXJ0tAusm9X", "unbilled_net_paise": null, "emis": [{"emi_id": "DxihQZB2HBLhZKEBclt-k", "label": "VIJAY SALES", "monthly_paise": 426700, "remaining_principal_paise": 4800000, "months_left": 12}], "pending_charges": [], "stale_pending_paise": 0}
+
+### G4 July spend after EMI (TV should not count 48,000 at once)
+[{"month": "2026-07", "spent_paise": 8000000, "by_category": [{"category": "shopping", "amount_paise": 8000000}]}]
+
+### E1 ATM 5,000
+{"status": "created", "cat": "cash", "dir": "debit", "on": "2026-07-23", "card": false, "acct": true, "bal": {"account_name": "HDFC Salary", "balance_paise": 22300000}, "hint": null, "raw": null}
+
+### E1b cash account after ATM (should be 5,000)
+{"HDFC Salary": 223000.0, "Cash": 0.0}
+
+### E2 cash account after 4,200 logged (should be 800 unaccounted)
+{"HDFC Salary": 223000.0, "Cash": 0.0}
+
+### E3 July spend: ATM 5,000 + cash 4,200 both counted?
+[{"month": "2026-07", "spent_paise": 8920000, "by_category": [{"category": "shopping", "amount_paise": 8000000}, {"category": "cash", "amount_paise": 500000}, {"category": "other", "amount_paise": 420000}]}]
+
+### X1 full payback via UPI matches the dinner (positive case)
+[{"status": "created", "cat": "uncategorized", "dir": "debit", "on": "2026-07-24", "card": true, "acct": false, "bal": null, "hint": null, "raw": null}, {"status": "created", "cat": "lent", "dir": "credit", "on": "2026-07-24", "card": false, "acct": true, "bal": {"account_name": "HDFC Salary", "balance_paise": 22450000}, "hint": "VIKRAM NAIR paid you back ₹1,500 for TOIT BREWPUB on 2026-07-24 (₹1,500): neither counts as spending or income.", "raw": null}]
+
+### X2 unrelated 2,000 freelance UPI coincides with a 2,000 petrol spend (false payback?)
+[{"status": "created", "cat": "fuel", "dir": "debit", "on": "2026-07-24", "card": true, "acct": false, "bal": null, "hint": null, "raw": null}, {"status": "created", "cat": "lent", "dir": "credit", "on": "2026-07-24", "card": false, "acct": true, "bal": {"account_name": "HDFC Salary", "balance_paise": 22650000}, "hint": "PRIYA DESIGN STUDIO paid you back ₹2,000 for HP PETROL on 2026-07-24 (₹2,000): neither counts as spending or income.", "raw": null}]
+
+### X3 an SMS from 4 months ago (forwarded late) -> date kept?
+{"status": "created", "cat": "uncategorized", "dir": "debit", "on": "2026-07-24", "card": false, "acct": true, "bal": {"account_name": "HDFC Salary", "balance_paise": 22586000}, "hint": null, "raw": null}
+
+### X4 out-of-order: older SMS with Avl bal arrives after a newer one
+[{"status": "created", "cat": "food", "dir": "debit", "on": "2026-07-24", "card": false, "acct": true, "bal": {"account_name": "HDFC Salary", "balance_paise": 5000000}, "hint": null, "raw": null}, {"status": "created", "cat": "food", "dir": "debit", "on": "2026-07-22", "card": false, "acct": true, "bal": null, "hint": null, "raw": null}, {"HDFC Salary": 50000.0, "Cash": 0.0}]
+
+### X5 two real identical chais same day, no ref/time (second dropped as duplicate?)
+[{"status": "created", "cat": "uncategorized", "dir": "debit", "on": "2026-07-24", "card": false, "acct": true, "bal": {"account_name": "HDFC Salary", "balance_paise": 4998000}, "hint": null, "raw": null}, {"status": "duplicate", "cat": null, "dir": null, "on": null, "card": false, "acct": false, "bal": null, "hint": null, "raw": null}]
+
+### X6 manual entry: zero, negative, huge, bad date, unknown category
+[[400, {"code": "bad_request", "field": null, "message": "amount_paise must be positive"}], [400, {"code": "bad_request", "field": null, "message": "amount_paise must be positive"}], [200, {"txn_id": "F3FcTMUPPe9K1hD2MFdBK", "status": true}], [400, {"code": "bad_request", "field": null, "message": "occurred_on must look like 2026-11-02"}], [200, {"txn_id": "wqEU_4NrSbLwwxoa7DPtE", "status": true}], [400, {"code": "bad_request", "field": null, "message": "unknown category"}]]
+
+### X7 refund text without the word refund (Amazon return as 'credited')
+{"status": "created", "cat": "income", "dir": "credit", "on": "2026-07-24", "card": true, "acct": false, "bal": null, "hint": null, "raw": null}
+
+### X8 UPI collect request / mandate / OTP are ignored
+[{"status": "unrecognized", "cat": null, "dir": null, "on": null, "card": false, "acct": false, "bal": null, "hint": null, "raw": null}, {"status": "unrecognized", "cat": null, "dir": null, "on": null, "card": false, "acct": false, "bal": null, "hint": null, "raw": null}]
+
+### X9 paise amounts and Indian lakh commas
+{"status": "created", "cat": "transport", "dir": "debit", "on": "2026-07-24", "card": false, "acct": true, "bal": {"account_name": "HDFC Salary", "balance_paise": -7347678}, "hint": "HDFC Salary now reads -₹73,476.78: money that came in was probably missed. Set the balance from your bank app.", "raw": null}

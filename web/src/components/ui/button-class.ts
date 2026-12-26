@@ -20,7 +20,7 @@ const VARIANT = {
 
 const SIZE = {
   default: "h-10 px-4 text-[13px] max-md:h-11",
-  sm: "h-8 px-3.5 text-[12px] max-md:h-10",
+  sm: "h-8 px-3.5 text-[12px] max-md:h-11",
   lg: "h-12 px-6 text-[15px]",
   icon: "h-11 w-11",
 } as const;

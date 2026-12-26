@@ -1,31 +1,50 @@
-use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteSynchronous};
-use std::env;
-use std::str::FromStr;
-use std::sync::Arc;
-use std::time::Duration;
+//! `joy [serve]` runs the server. Two one-off commands read the database beside it (they run on the
+//! server over `fly ssh`, see `docs/backups.md`):
+//!
+//! - `joy snapshot <path>`: a consistent, integrity-checked copy of the live database;
+//! - `joy errors [--days N]`: server-error counts per day and route (default 7 days, at most 30).
+//!
+//! Two more serve the 3D keepsakes (`tools/keepsakes3d`): `joy keepsakes` lists the kept dates one can
+//! be made for, `joy keepsake <date id> <folder>` puts a finished one on its date (it writes).
 
-use tracing::{error, info};
+use anyhow::{Context, bail};
+use joy::{config::Config, db, http, state::AppState};
+use tracing::info;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
-use joy::{app, models};
 
-/// One small SQLite file on a volume, one process: WAL so reads never wait on the writer, and a
-/// few pooled connections (SQLite serialises writers anyway). `foreign_keys` is ON, which the
-/// schema relies on for its `ON DELETE CASCADE`s.
-fn sqlite_options(database_url: &str) -> Result<SqliteConnectOptions, sqlx::Error> {
-    Ok(SqliteConnectOptions::from_str(database_url)?
-        .create_if_missing(true)
-        .journal_mode(SqliteJournalMode::Wal)
-        .synchronous(SqliteSynchronous::Normal)
-        .foreign_keys(true)
-        .busy_timeout(Duration::from_secs(5))
-        .pragma("cache_size", "-2000") // 2 MB per connection: the DB is small; keep RSS low
-        .pragma("temp_store", "MEMORY")
-        .pragma("mmap_size", "33554432")) // 32 MB window, file-backed (reclaimable)
+enum Command {
+    Serve,
+    Snapshot(std::path::PathBuf),
+    Errors { days: i64 },
+    Keepsakes,
+    Keepsake { date: i64, from: std::path::PathBuf },
+    Cards,
+    CardArt { card: String, from: std::path::PathBuf },
 }
 
-async fn optimize(pool: &SqlitePool) {
-    if let Err(e) = sqlx::query("PRAGMA optimize").execute(pool).await {
-        error!("PRAGMA optimize failed: {e}");
+fn parse_args(args: &[String]) -> anyhow::Result<Command> {
+    match args.first().map(String::as_str) {
+        None | Some("serve") => Ok(Command::Serve),
+        Some("snapshot") => match &args[1..] {
+            [path] if !path.starts_with('-') => Ok(Command::Snapshot(path.into())),
+            _ => bail!("usage: joy snapshot <path>"),
+        },
+        Some("errors") => match &args[1..] {
+            [] => Ok(Command::Errors { days: 7 }),
+            [flag, n] if flag == "--days" => Ok(Command::Errors { days: n.parse().context("--days needs a number")? }),
+            _ => bail!("usage: joy errors [--days N]"),
+        },
+        Some("keepsakes") if args.len() == 1 => Ok(Command::Keepsakes),
+        Some("keepsake") => match &args[1..] {
+            [id, from] => Ok(Command::Keepsake { date: id.parse().context("the date id must be a number")?, from: from.into() }),
+            _ => bail!("usage: joy keepsake <date id> <folder>"),
+        },
+        Some("cards") if args.len() == 1 => Ok(Command::Cards),
+        Some("card-art") => match &args[1..] {
+            [card, from] => Ok(Command::CardArt { card: card.clone(), from: from.into() }),
+            _ => bail!("usage: joy card-art <card id> <folder>"),
+        },
+        Some(other) => bail!("unknown command {other:?}; use `serve`, `snapshot <path>`, `errors [--days N]`, `keepsakes`, `keepsake <date id> <folder>`, `cards` or `card-art <card id> <folder>`"),
     }
 }
 
@@ -52,102 +71,122 @@ async fn shutdown_signal() {
     }
 }
 
-#[tokio::main]
-async fn main() -> Result<(), sqlx::Error> {
-    tracing_subscriber::registry()
-        .with(
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
-                // Info, not debug: per-request debug spans cost CPU and log volume on the small VM.
-                "joy=info,tower_http=info".into()
-            }),
-        )
-        .with(tracing_subscriber::fmt::layer())
-        .init();
-
-    info!("Starting joy");
-    dotenvy::dotenv().ok();
-
-    let database_url = env::var("DATABASE_URL").expect("DATABASE_URL missing");
-
-    let pool = SqlitePoolOptions::new()
-        .min_connections(1)
-        .max_connections(3)
-        .connect_with(sqlite_options(&database_url)?)
-        .await?;
-    sqlx::migrate!().run(&pool).await?;
-    optimize(&pool).await;
+async fn serve() -> anyhow::Result<()> {
+    let config = Config::from_env()?;
+    let pool = db::connect_and_migrate(&config.database_url).await.context("opening the database")?;
     info!("Database connected and migrated");
-
-    let args: Vec<String> = env::args().collect();
-    let command = args.get(1).map(String::as_str);
-
-    // `joy backfill-snapshots`: balance snapshots from bank alerts that came in before snapshots
-    // existed. Done once in production; safe to repeat.
-    if command == Some("backfill-snapshots") {
-        match joy::handlers::account::backfill_alert_snapshots(&pool).await {
-            Ok(n) => println!("Balance snapshots from past alerts: {n}"),
-            Err(e) => eprintln!("Balance snapshot backfill failed: {}", e.1),
-        }
-        return Ok(());
-    }
-
-    // `joy vapid-keys`: make the key pair for notifications (set VAPID_PRIVATE_KEY on Fly; the page learns the public half itself).
-    if command == Some("vapid-keys") {
-        let (private, public) = joy::push::WebPushSender::generate();
-        println!("VAPID_PRIVATE_KEY={private}\nVAPID_PUBLIC_KEY={public} (not a secret; the app serves it)");
-        return Ok(());
-    }
-
-    // `joy backfill-visits`: give every regular night we went to that has no kept date one. New nights
-    // get theirs when they are marked; this is for nights from before that, and is safe to repeat.
-    if command == Some("backfill-visits") {
-        joy::joy::db::backfill_visit_history(&pool, &joy::joy::photos::photos_root()).await?;
-        println!("Regular nights linked to kept dates.");
-        return Ok(());
-    }
-
-    // `joy enrich-slips [--dry-run]`: fill blank slip fields from data already in the database.
-    if command == Some("enrich-slips") {
-        let dry = args.iter().any(|a| a == "--dry-run");
-        let fills = joy::joy::enrich::run(&pool, dry).await?;
-        for (id, title, fill) in &fills {
-            println!("#{id} {title}: {fill:?}");
-        }
-        println!("{} {}", fills.len(), if dry { "fills found (dry run, nothing written)." } else { "fills written." });
-        return Ok(());
-    }
-
-    info!("Running migrations");
-    let key_str = env::var("PASETO_KEY").expect("PASETO_KEY missing");
-    let key_bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, key_str)
-        .expect("Failed to decode PASETO_KEY");
-    let paseto_key = Arc::new(rusty_paseto::prelude::PasetoSymmetricKey::<
-        rusty_paseto::core::V4,
-        rusty_paseto::core::Local,
-    >::from(rusty_paseto::prelude::Key::from(
-        <[u8; 32]>::try_from(key_bytes.as_slice()).expect("PASETO_KEY must decode to exactly 32 bytes"),
-    )));
-
-    let state = models::AppState {
-        db: pool.clone(),
-        paseto_key,
-    };
-
-    let app = app::build_router(state);
-    info!("Running Server!");
-
-    let port = env::var("PORT").unwrap_or_else(|_| "3000".to_string());
-    // Remote MCP at /mcp (Bun child process on loopback); off unless JOY_MCP_ENTRY is set.
-    joy::mcp_proxy::start(&port);
-    let listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{port}"))
-        .await
-        .map_err(|e| sqlx::Error::Io(std::io::Error::new(e.kind(), format!("could not bind port {port}: {e}"))))?;
-    info!("Serving API and web app (from {}) on port {}", app::static_dir(), port);
-
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await
-        .map_err(|e| sqlx::Error::Io(std::io::Error::new(e.kind(), format!("server error: {e}"))))?;
+    // The unknown-user Argon2 hash, made now rather than by the first wrong name.
+    tokio::task::spawn_blocking(http::auth::dummy_hash).await?;
+    let app = http::build_router(AppState::new(pool.clone(), &config));
+    // The Claude connector at /mcp (a Bun child on loopback, started on first use); off unless
+    // JOY_MCP_ENTRY is set.
+    http::mcp_proxy::start(&config);
+    let listener = tokio::net::TcpListener::bind((config.host, config.port)).await.with_context(|| format!("could not bind {}:{}", config.host, config.port))?;
+    info!("Serving API and web app (from {}) on {}:{}", config.static_dir.display(), config.host, config.port);
+    axum::serve(listener, app).with_graceful_shutdown(shutdown_signal()).await.context("server error")?;
     pool.close().await;
     Ok(())
+}
+
+/// `joy snapshot`: needs only the database, so no login key or other secret.
+async fn snapshot(path: &std::path::Path) -> anyhow::Result<()> {
+    let url = joy::cli::database_url(|k| std::env::var(k).ok())?;
+    joy::cli::snapshot(&url, path).await?;
+    eprintln!("snapshot written to {}", path.display());
+    Ok(())
+}
+
+/// `joy errors`: one line per day, status and route, or a line saying there are none.
+async fn errors(days: i64) -> anyhow::Result<()> {
+    let url = joy::cli::database_url(|k| std::env::var(k).ok())?;
+    let offset = joy::config::utc_offset_minutes(|k| std::env::var(k).ok());
+    let today = joy::time::local_date(joy::time::now_utc(), offset);
+    let rows = joy::cli::errors(&url, days, today).await?;
+    if rows.is_empty() {
+        println!("no server errors in the last {days} days");
+    } else {
+        println!("server errors in the last {days} days:");
+        for row in rows {
+            println!("{}", row.line());
+        }
+    }
+    Ok(())
+}
+
+/// `joy keepsakes`: the kept dates a keepsake can be made for, as JSON.
+async fn keepsakes() -> anyhow::Result<()> {
+    let url = joy::cli::database_url(|k| std::env::var(k).ok())?;
+    let offset = joy::config::utc_offset_minutes(|k| std::env::var(k).ok());
+    println!("{}", serde_json::to_string(&joy::keepsake::list(&url, offset).await?)?);
+    Ok(())
+}
+
+/// `joy keepsake`: puts a finished one on its date.
+async fn keepsake(date: i64, from: &std::path::Path) -> anyhow::Result<()> {
+    let url = joy::cli::database_url(|k| std::env::var(k).ok())?;
+    let photos = std::env::var("JOY_PHOTOS_DIR").map(Into::into).unwrap_or_else(|_| joy::config::photos_beside(&url));
+    joy::keepsake::put(&url, &photos, date, from).await?;
+    println!("keepsake put on date {date}");
+    Ok(())
+}
+
+/// `joy cards`: the cards 3D pictures can be made for, as JSON.
+async fn cards() -> anyhow::Result<()> {
+    let url = joy::cli::database_url(|k| std::env::var(k).ok())?;
+    println!("{}", serde_json::to_string(&joy::card_art::list(&url).await?)?);
+    Ok(())
+}
+
+/// `joy card-art`: puts finished pictures on their card.
+async fn card_art(card: &str, from: &std::path::Path) -> anyhow::Result<()> {
+    let url = joy::cli::database_url(|k| std::env::var(k).ok())?;
+    let photos = std::env::var("JOY_PHOTOS_DIR").map(Into::into).unwrap_or_else(|_| joy::config::photos_beside(&url));
+    joy::card_art::put(&url, &photos, card, from).await?;
+    println!("pictures put on card {card}");
+    Ok(())
+}
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    joy::memory::give_back_what_is_freed();
+    tracing_subscriber::registry()
+        .with(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "joy=info,joy=info,tower_http=info".into()))
+        .with(tracing_subscriber::fmt::layer())
+        .init();
+    dotenvy::dotenv().ok();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match parse_args(&args)? {
+        Command::Serve => serve().await,
+        Command::Snapshot(path) => snapshot(&path).await,
+        Command::Errors { days } => errors(days).await,
+        Command::Keepsakes => keepsakes().await,
+        Command::Keepsake { date, from } => keepsake(date, &from).await,
+        Command::Cards => cards().await,
+        Command::CardArt { card, from } => card_art(&card, &from).await,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(args: &[&str]) -> anyhow::Result<Command> {
+        parse_args(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn commands() {
+        assert!(matches!(parse(&[]), Ok(Command::Serve)));
+        assert!(matches!(parse(&["serve"]), Ok(Command::Serve)));
+        assert!(matches!(parse(&["snapshot", "/tmp/x.db"]), Ok(Command::Snapshot(p)) if p.to_str() == Some("/tmp/x.db")));
+        assert!(parse(&["snapshot"]).is_err() && parse(&["snapshot", "a", "b"]).is_err() && parse(&["snapshot", "--help"]).is_err());
+        assert!(matches!(parse(&["errors"]), Ok(Command::Errors { days: 7 })));
+        assert!(matches!(parse(&["errors", "--days", "30"]), Ok(Command::Errors { days: 30 })));
+        assert!(matches!(parse(&["keepsakes"]), Ok(Command::Keepsakes)));
+        assert!(matches!(parse(&["keepsake", "67", "/tmp/k"]), Ok(Command::Keepsake { date: 67, .. })));
+        assert!(parse(&["keepsake", "x", "/tmp/k"]).is_err() && parse(&["keepsake", "67"]).is_err());
+        assert!(parse(&["errors", "--days"]).is_err() && parse(&["errors", "--days", "x"]).is_err() && parse(&["errors", "7"]).is_err());
+        assert!(parse(&["import", "--from", "old.db"]).is_err());
+        assert!(parse(&["backfill"]).is_err());
+    }
 }

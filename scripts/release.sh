@@ -1,198 +1,260 @@
 #!/usr/bin/env bash
-# Ship develop: checks -> merge develop into master -> push both -> fly deploy -> /healthz.
+# Ship develop to production in one command (CLAUDE.md "Release order"):
 #
-#   bun run release                 start a release in the background and return at once
-#   bun run release --skip-checks   same, without the test/lint suite (use when you just ran it;
-#                                   it is skipped on its own when GitHub CI passed them on this commit)
-#   bun run deploy:status           where the latest release is ("deployed 2 min ago", "failed at checks")
-#   bun run deploy:log              follow the latest release's log live
+#   bun run release                 start the release and follow its log here. Ctrl-C stops
+#                                        watching, not the release.
+#   bun run release --no-follow     start it and return at once
+#   bun run release --wait          for agents and scripts: print nothing while it runs, then one
+#                                   short summary (and the log's tail if it failed); exits 0 or 1.
+#                                   Run it once in the background and read the summary when it
+#                                   exits: no polling of deploy:status needed.
+#   bun run release --skip-checks   leave out the gate (only when check.sh --e2e just passed on
+#                                        this same commit)
+#   RELEASE_DRY_RUN=1 bun run release   everything except the push and the deploy
+#   bun run deploy:status                where it is: running / deployed / failed, and when
+#   bun run deploy:log                   follow the latest release's log
 #
-# It works in its own temporary git worktree, so it never switches branches or touches uncommitted
-# files in your checkout. Commit what you want shipped to develop first; only committed work ships.
-# RELEASE_DRY_RUN=1 does everything except push, move master and fly deploy (it prints those instead).
-# Logs: logs/deploys/<time>.log, with logs/deploys/latest.log and latest.status pointing at the newest.
+# What it does, in order, all in the background:
+#   1. the release folder beside the checkout (../<repo>-release, a worktree), put on local develop's
+#      commit, so only committed work ships and your checkout (uncommitted files, branch, running
+#      servers) is never touched. It is kept between releases with its build folder: only files that
+#      changed are rewritten, so cargo rebuilds only what they touch. (Until 22 Dec 2026 it was deleted
+#      each time, and every release compiled all ~300 libraries again.) The first one clones target/.
+#   2. packages (bun install --frozen-lockfile; bun's cache makes it seconds)
+#   3. the gate: scripts/check.sh --e2e, with the Linux server compiling beside it. Nothing is pushed
+#      or deployed unless every check passes.
+#   4. push that exact commit to origin/develop (fast-forward only; refuses if GitHub moved on)
+#   5. scripts/build-prebuilt.sh, then fly deploy --depot=false from its staging folder
+#   6. /healthz answers, and every machine runs the image this deploy made
+#   7. after a deploy, scripts/tidy-target.sh cleans the two build folders (yours and the release's) if
+#      they are over their size or age limit. Then where the time went is printed.
+#
+# Logs: logs/deploys/<time>.log; logs/deploys/latest.log and latest.status point at the newest (the
+# files deploy:status reads).
 set -Eeuo pipefail
 
 # The main checkout, even when run from a worktree, so every release logs to one place.
 ROOT="$(dirname "$(git -C "$(dirname "$0")/.." rev-parse --path-format=absolute --git-common-dir)")"
 DIR="$ROOT/logs/deploys"
+APP="${JOY_FLY_APP:-joy}"
 APP_URL="${JOY_APP_URL:-https://joy.fly.dev}"
 
 status_set() { # key=value pairs, rewritten whole so readers never see half a file
-  local tmp="$DIR/latest.status.tmp"
-  { cat "$DIR/latest.status" 2>/dev/null | grep -v -E "^($(printf '%s|' "${@%%=*}" | sed 's/|$//'))=" || true
-    printf '%s\n' "$@"; } > "$tmp"
+  local tmp="$DIR/latest.status.tmp" keys
+  keys="$(printf '%s|' "${@%%=*}")"
+  { grep -v -E "^(${keys%|})=" "$DIR/latest.status" 2>/dev/null || true; printf '%s\n' "$@"; } > "$tmp"
   mv "$tmp" "$DIR/latest.status"
 }
 act() { if [[ -n "${RELEASE_DRY_RUN:-}" ]]; then echo "(dry run) would run: $*"; else "$@"; fi; }
-step() { echo; echo "==> [$(date '+%H:%M:%S')] $*"; status_set "step=$*"; }
+STEPS=
+step() { echo; echo "==> [$(date '+%H:%M:%S')] $*"; status_set "step=$*"; STEPS="$STEPS$(date +%s) $*"$'\n'; }
+took() { # how long each step was, from the times step() kept
+  printf '%s%s end\n' "$STEPS" "$(date +%s)" | awk '{t=$1; $1=""; if (n != "") printf "  %4ds %s\n", t-p, n; p=t; n=$0}'
+}
+stamp() { perl -MPOSIX -ne '$| = 1; print strftime("%H:%M:%S ", localtime), $_'; }
+gb() { du -sk "$@" 2>/dev/null | awk '{s+=$1} END {printf "%.1f GB", s/1048576}'; }
 
 # ---------------- background part ----------------
 if [[ "${1:-}" == "--run" ]]; then
-  shift
-  SKIP_CHECKS="${1:-}"
-  WT="$(mktemp -d "${TMPDIR:-/tmp}/joy-release.XXXXXX")"
-  # The background server build (started while the checks run): stop it and everything it started.
-  killtree() { local c; for c in $(pgrep -P "$1" 2>/dev/null); do killtree "$c"; done; kill "$1" 2>/dev/null || true; }
-  stop_build() { if [[ -n "${BUILD_PID:-}" ]]; then killtree "$BUILD_PID"; wait "$BUILD_PID" 2>/dev/null || true; BUILD_PID=; fi; }
-  cleanup() { stop_build; git -C "$ROOT" worktree remove --force "$WT" >/dev/null 2>&1 || rm -rf "$WT"; git -C "$ROOT" worktree prune; }
+  SHA="$2" SKIP_CHECKS="${3:-}"
+  # Beside the checkout, on the same disk, so the build folders can be cloned rather than copied.
+  WT="$(dirname "$ROOT")/$(basename "$ROOT")-release"
+  server=
+  # A process and everything it started: stopping only the script would leave cargo and rustc running.
+  stop_tree() { local c; for c in $(pgrep -P "$1" || true); do stop_tree "$c"; done; kill "$1" 2>/dev/null || true; }
+  cleanup() {
+    cd "$ROOT"
+    # The server build beside the checks, and what it started, when something else failed first.
+    if [[ -n "$server" ]] && kill -0 "$server" 2>/dev/null; then stop_tree "$server"; fi
+    server=
+    rm -rf "$WT/target/deploy-stage"
+  }
   fail() {
     echo; echo "==> RESULT FAILED at: $(grep '^step=' "$DIR/latest.status" | cut -d= -f2-)"
     status_set "state=failed" "finished=$(date +%s)"; cleanup; exit 1
   }
   trap fail ERR
   trap 'echo "==> stopped"; status_set "state=failed" "step=stopped" "finished=$(date +%s)"; cleanup; exit 1' INT TERM
-  # Keep the Mac awake until this script exits: a sleeping Mac drops the connection to the builder and
-  # the deploy hangs. -i stops idle sleep; -s also stops system sleep while on power.
+  # A sleeping Mac drops the connection to Fly mid-deploy: stay awake until this script exits.
   command -v caffeinate >/dev/null && { caffeinate -is -w $$ & }
 
-  step "worktree"
-  git -C "$ROOT" worktree add --detach "$WT" develop
+  step "release folder at ${SHA:0:8}"
+  # Exactly the commit and nothing else, or the folder is made again. Only the build folder and the
+  # packages (checked against the lock files below) are carried over from the last release.
+  same() { [[ "$(git -C "$WT" rev-parse HEAD)" == "$SHA" && -z "$(git -C "$WT" status --porcelain)" ]]; }
+  reuse() {
+    [[ -e "$WT/.git" ]] && git -C "$WT" reset -q --hard && git -C "$WT" checkout -q --detach "$SHA" &&
+      git -C "$WT" clean -ffdxq -e target -e node_modules && same
+  }
+  if reuse; then
+    echo "kept from the last release ($(gb "$WT/target") of build)"
+  else
+    git -C "$ROOT" worktree remove --force "$WT" >/dev/null 2>&1 || rm -rf "$WT"
+    git -C "$ROOT" worktree prune
+    git -C "$ROOT" worktree add --detach "$WT" "$SHA"
+    # -c clones on APFS; elsewhere the copy fails and the build simply starts cold.
+    if [[ -d "$ROOT/target" ]]; then cp -c -R "$ROOT/target" "$WT/target" 2>/dev/null || rm -rf "${WT:?}/target"; fi
+    same
+  fi
+  rm -rf "$WT/target/deploy-stage" "$WT/target/check-logs"
   cd "$WT"
-  ln -s "$ROOT/node_modules" node_modules
-  ln -s "$ROOT/web/node_modules" web/node_modules
-  ln -s "$ROOT/mcp/node_modules" mcp/node_modules
-  export SQLX_OFFLINE=true CARGO_TARGET_DIR="$ROOT/target"
 
-  # Images are built with local Docker only. Fly's remote builder keeps a 50 GB disk on the account
-  # (about $7.50 a month) once it exists, so a release never falls back to it (docs/adr/0001-hosting-cost.md).
-  step "docker"
-  if ! docker info >/dev/null 2>&1; then
-    echo "Docker isn't running. Start Docker Desktop (or OrbStack/colima) and run the release again."
-    fail
-  fi
+  step "packages"
+  bun install --frozen-lockfile
+  bun install --frozen-lockfile --cwd web
+  bun install --frozen-lockfile --cwd mcp
 
-  # Fast path: compile on this Mac (deps cached in target/) and ship a copy-only image.
-  # Slow path, when cargo-zigbuild isn't installed: local Docker builds the full Dockerfile from source
-  # (it cross-compiles natively too, so a couple of minutes, not the half hour it took under emulation).
-  # (`cargo zigbuild --version` is rejected by cargo-zigbuild 0.24, so look for the binary itself.)
-  FAST=; command -v zig >/dev/null && command -v cargo-zigbuild >/dev/null && FAST=1
-  STAGE="$WT/.prebuilt"
-  BUILT=
+  # The Linux server, beside the checks: most of its time is one core linking. Only the server: the web
+  # build would replace web/dist under the browser tests. `nice` and a third of the cores, so the tests
+  # come first: with all of them a cold build made a 5 s web test time out (22 Dec 2026).
+  mkdir -p target
+  CARGO_BUILD_JOBS=$(( ($(getconf _NPROCESSORS_ONLN) + 2) / 3 )) nice bash scripts/build-prebuilt.sh --server-only > target/server-build.log 2>&1 &
+  server=$!
 
-  # Skip the checks when GitHub CI already ran the same ones (jobs rust, web, mcp, e2e) green on this commit.
-  if [[ "$SKIP_CHECKS" != "--skip-checks" ]] && command -v gh >/dev/null; then
-    DEV_SHA="$(git rev-parse develop)"
-    RUN_ID="$(gh run list --workflow ci.yml --commit "$DEV_SHA" --limit 1 --json databaseId -q '.[0].databaseId' 2>/dev/null || true)"
-    if [[ -n "$RUN_ID" ]]; then
-      GREEN="$(gh run view "$RUN_ID" --json jobs -q '[.jobs[] | select((.name == "rust" or .name == "web" or .name == "mcp" or .name == "e2e") and .conclusion == "success")] | length' 2>/dev/null || true)"
-      if [[ "$GREEN" == 4 ]]; then
-        echo "CI already passed the checks (rust, web, mcp, e2e) on ${DEV_SHA:0:7}: run $RUN_ID"
-        SKIP_CHECKS=--skip-checks
-      fi
-    fi
-  fi
-
-  if [[ "$SKIP_CHECKS" != "--skip-checks" ]]; then
-    # The server build doesn't need the checks' answer: run it alongside them, deploy only if both pass.
-    # Each uses its own folders under target/ (debug vs x86_64-.../deploy), so they don't wait on each other.
-    if [[ -n "$FAST" ]]; then
-      step "build on this Mac (in the background, while the checks run)"
-      BUILT="$(git rev-parse HEAD)"
-      bash "$ROOT/scripts/build-prebuilt.sh" "$STAGE" > "$WT/.build.log" 2>&1 &
-      BUILD_PID=$!
-    fi
-    step "checks: cargo test";   cargo test --all-targets
-    step "checks: clippy";       cargo clippy --all-targets -- -D warnings
-    step "checks: typecheck";    bun run typecheck
-    step "checks: lint";         bun run --cwd web lint
-    step "checks: web tests";    bun run --cwd web test
-    step "checks: mcp tests";    bun run --cwd mcp test
-    step "checks: browser tests"; bun run e2e
+  if [[ "$SKIP_CHECKS" == "--skip-checks" ]]; then
+    echo; echo "(checks skipped: --skip-checks)"
   else
-    echo "(checks skipped)"
+    step "checks: scripts/check.sh --e2e (the server compiles beside them)"
+    bash scripts/check.sh --e2e
   fi
 
-  step "merge develop into master"
-  git checkout --detach master
-  if git merge-base --is-ancestor develop HEAD; then
-    echo "master already has develop; nothing to merge"
-  else
-    git merge --no-ff develop -m "Merge develop: $(git log -1 --format=%s develop)"
-  fi
-  SHIP="$(git rev-parse --short HEAD)"
-  status_set "commit=$SHIP"
+  step "push ${SHA:0:8} to origin/develop"
+  act git push origin "$SHA:refs/heads/develop"
 
-  step "push develop and master"
-  act git push origin develop "HEAD:refs/heads/master"
-  # Move the local master branch too, unless a checkout is sitting on it (then: git pull there).
-  if git -C "$ROOT" worktree list --porcelain | grep -qx 'branch refs/heads/master'; then
-    echo "note: master is checked out in a worktree; run 'git pull --ff-only' there to catch up"
-  else
-    act git -C "$ROOT" branch -f master HEAD
-  fi
+  step "build on this Mac"
+  rc=0; wait "$server" || rc=$?
+  server=
+  grep -v Compiling target/server-build.log | tail -n 40
+  [[ "$rc" == 0 ]]
+  bash scripts/build-prebuilt.sh "$WT/target/deploy-stage"
 
-  if [[ -n "$FAST" ]]; then
-    if [[ -n "${BUILD_PID:-}" ]]; then
-      step "build on this Mac (waiting for the background build)"
-      rc=0; wait "$BUILD_PID" || rc=$?
-      BUILD_PID=
-      cat "$WT/.build.log"
-      [[ "$rc" == 0 ]] || { echo "background build failed (exit $rc)"; false; }
-    fi
-    # The build ran from develop before the merge; if the merge changed any file, build what ships.
-    if [[ -z "$BUILT" ]] || ! git diff --quiet "$BUILT" HEAD; then
-      step "build on this Mac"
-      bash "$ROOT/scripts/build-prebuilt.sh" "$STAGE"
-    fi
-    step "fly deploy (prebuilt, --local-only)"
-    (cd "$STAGE" && act fly deploy --depot=false --local-only --dns-checks=false)
-  else
-    echo "note: cargo-zigbuild not found, so local Docker compiles from source (slow)."
-    echo "      For fast deploys: brew install zig && cargo install cargo-zigbuild --locked"
-    step "fly deploy (--local-only)"
-    act fly deploy --depot=false --local-only --dns-checks=false
-  fi
+  step "fly deploy"
+  (cd "$WT/target/deploy-stage" && act fly deploy --depot=false -a "$APP" 2>&1 | stamp)
 
   step "health check"
+  ok=
   for i in $(seq 1 12); do
     if curl -fsS --max-time 10 "$APP_URL/healthz" >/dev/null; then ok=1; break; fi
     echo "healthz not ready yet ($i/12)"; sleep 5
   done
-  [[ "${ok:-}" == 1 ]] || { echo "healthz never answered"; false; }
+  [[ -n "$ok" ]] || { echo "healthz never answered"; false; }
+  if [[ -z "${RELEASE_DRY_RUN:-}" ]]; then
+    rel="$(fly releases -a "$APP" --json | jq -r '.[0] | "\(.Version) \(.Status) \(.ImageRef)"')"
+    read -r version rstatus image <<< "$rel"
+    tag="${image##*:}"
+    echo "Fly release v$version: $rstatus, image $tag"
+    [[ "$rstatus" == complete ]] || { echo "the release is $rstatus, not complete"; false; }
+    machines="$(fly status -a "$APP" --json | jq -r '.Machines[] | "\(.id) \(.state) \(.image_ref.tag)"')"
+    echo "$machines"
+    if echo "$machines" | awk -v t="$tag" '$2 != "started" || $3 != t' | grep -q .; then
+      echo "a machine is not started on $tag"; false
+    fi
+    status_set "release=v$version"
+  fi
 
   trap - ERR
+  SHIP="$(git rev-parse --short HEAD)"
   cleanup
   if [[ -n "${RELEASE_DRY_RUN:-}" ]]; then
     status_set "state=dry-run" "step=done" "finished=$(date +%s)"
     echo; echo "==> RESULT OK (dry run, nothing pushed or deployed): $SHIP at $(date '+%Y-%m-%d %H:%M:%S')"
   else
     status_set "state=deployed" "step=done" "finished=$(date +%s)"
-    echo; echo "==> RESULT OK: deployed $SHIP to $APP_URL at $(date '+%Y-%m-%d %H:%M:%S')"
-    # After the deploy, never before it: a clean makes the next build a cold one. Its failure
-    # doesn't touch the release's result.
-    echo; bash "$ROOT/scripts/tidy-target.sh" || echo "tidy: failed (the deploy is fine)"
+    echo; echo "==> RESULT OK: deployed $SHIP (Fly v$version) to $APP_URL at $(date '+%Y-%m-%d %H:%M:%S')"
+  fi
+  echo; echo "Where the time went:"; took
+  # After the deploy, never before it: a clean makes the next build a cold one. Its failure doesn't
+  # change the release's result.
+  echo; bash "$ROOT/scripts/tidy-target.sh" || echo "tidy: failed (the release is fine)"
+  # Other worktrees are someone's work: report them, never remove them here.
+  others="$(git -C "$ROOT" worktree list --porcelain | awk '/^worktree /{print $2}' | grep -vx -e "$ROOT" -e "$WT" || true)"
+  if [[ -n "$others" ]]; then
+    echo; echo "Other worktrees (not touched; remove one with git worktree remove <path> once its work is merged):"
+    while read -r w; do echo "  $(gb "$w")  $w"; done <<< "$others"
   fi
   exit 0
 fi
 
-# ---------------- foreground part: start and return ----------------
+# ---------------- foreground part: start, then follow ----------------
+FOLLOW=1 SKIP= WAIT=
+for arg in "$@"; do
+  case "$arg" in
+    --no-follow) FOLLOW= ;;
+    --wait) WAIT=1 FOLLOW= ;;
+    --skip-checks) SKIP=--skip-checks ;;
+    *) echo "release.sh: unknown argument $arg (--no-follow, --wait, --skip-checks)" >&2; exit 2 ;;
+  esac
+done
+
+# The end of a release in a few lines: what happened, where it stopped, how long it took, and on a
+# failure the log's last lines (the gate prints a failing check's whole log there).
+summary() {
+  local st="$DIR/latest.status" state step rel started finished
+  state="$(grep '^state=' "$st" | cut -d= -f2-)"; step="$(grep '^step=' "$st" | cut -d= -f2-)"
+  rel="$(grep '^release=' "$st" | cut -d= -f2- || true)"
+  started="$(grep '^started=' "$st" | cut -d= -f2-)"; finished="$(grep '^finished=' "$st" | cut -d= -f2- || date +%s)"
+  echo
+  echo "==== release summary ===="
+  grep -E '^==> RESULT' "$LOG" | tail -n 1 || echo "==> RESULT unknown (no result line in the log)"
+  echo "state: $state${rel:+ ($rel)}   commit: ${SHA:0:8}   took: $(( (${finished:-$(date +%s)} - started) / 60 )) min $(( (${finished:-$(date +%s)} - started) % 60 )) s"
+  sed -n '/^Where the time went:/,/^$/p' "$LOG"
+  echo "log: $LOG"
+  if [[ "$state" != deployed && "$state" != dry-run ]]; then
+    echo "stopped at: $step"
+    echo "---- last 40 lines of the log ----"
+    tail -n 40 "$LOG"
+  fi
+}
+
 mkdir -p "$DIR"
 if [[ -f "$DIR/latest.status" ]] && grep -qx 'state=running' "$DIR/latest.status"; then
   pid="$(grep '^pid=' "$DIR/latest.status" | cut -d= -f2)"
-  if kill -0 "$pid" 2>/dev/null; then
+  if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
     echo "A release is already running (pid $pid). Watch it with: bun run deploy:log"; exit 1
   fi
 fi
-command -v fly >/dev/null || { echo "fly CLI not found"; exit 1; }
-git -C "$ROOT" fetch -q origin
-# Refuse to ship over work that only exists on GitHub.
-for b in develop master; do
-  if ! git -C "$ROOT" merge-base --is-ancestor "origin/$b" "$b"; then
-    echo "origin/$b has commits your local $b doesn't. Pull them first (git fetch; merge into $b)."; exit 1
-  fi
+for c in fly jq bun cargo-zigbuild zig curl; do
+  command -v "$c" >/dev/null || { echo "$c not found (build-prebuilt.sh says how to install the build tools)"; exit 1; }
 done
+git -C "$ROOT" fetch -q origin develop
+# Refuse to ship over work that only exists on GitHub.
+if ! git -C "$ROOT" merge-base --is-ancestor origin/develop develop; then
+  echo "origin/develop has commits your local develop doesn't. Pull them first (git pull --ff-only on develop)."; exit 1
+fi
 
+SHA="$(git -C "$ROOT" rev-parse develop)"
 TS="$(date '+%Y-%m-%d_%H-%M-%S')"
 LOG="$DIR/$TS.log"
 ln -sfn "$TS.log" "$DIR/latest.log"
-printf 'state=running\nstep=starting\nstarted=%s\nlog=%s\ndevelop=%s\n' \
-  "$(date +%s)" "$LOG" "$(git -C "$ROOT" rev-parse --short develop)" > "$DIR/latest.status"
-{ echo "joy release $TS"; echo "develop: $(git -C "$ROOT" log -1 --format='%h %s' develop)"; } > "$LOG"
+printf 'state=running\nstep=starting\nstarted=%s\nlog=%s\ncommit=%s\n' "$(date +%s)" "$LOG" "${SHA:0:8}" > "$DIR/latest.status"
+{ echo "joy release $TS"; echo "develop: $(git -C "$ROOT" log -1 --format='%h %s' "$SHA")"; } > "$LOG"
 
-RELEASE_DRY_RUN="${RELEASE_DRY_RUN:-}" JOY_APP_URL="$APP_URL" nohup bash "$0" --run "${1:-}" >> "$LOG" 2>&1 < /dev/null &
-echo "pid=$!" >> "$DIR/latest.status"
+RELEASE_DRY_RUN="${RELEASE_DRY_RUN:-}" JOY_APP_URL="$APP_URL" JOY_FLY_APP="$APP" \
+  nohup bash "$0" --run "$SHA" "$SKIP" >> "$LOG" 2>&1 < /dev/null &
+pid=$!
+echo "pid=$pid" >> "$DIR/latest.status"
 disown
-echo "Release started in the background (develop $(git -C "$ROOT" rev-parse --short develop))."
-echo "  status: bun run deploy:status"
-echo "  live:   bun run deploy:log"
+
+echo "Releasing develop $(git -C "$ROOT" log -1 --format='%h %s' "$SHA")"
+dirty="$(git -C "$ROOT" status --porcelain | wc -l | tr -d ' ')"
+[[ "$dirty" == 0 ]] || echo "Note: $dirty uncommitted or untracked files in your checkout are not part of this release."
+echo "  status: bun run deploy:status    log: bun run deploy:log    ($LOG)"
+if [[ -n "$WAIT" ]]; then
+  # The background part is disowned, so it can't be `wait`ed: watch its pid instead.
+  while kill -0 "$pid" 2>/dev/null; do sleep 2; done
+  sleep 1
+  summary
+  grep -qE '^state=(deployed|dry-run)$' "$DIR/latest.status"
+  exit
+fi
+[[ -n "$FOLLOW" ]] || exit 0
+
+echo "Following the log (Ctrl-C stops watching; the release carries on)."
+echo
+tail -n +1 -f "$LOG" &
+tailpid=$!
+trap 'kill $tailpid 2>/dev/null; echo; echo "Stopped watching. The release carries on: bun run deploy:status"; exit 0' INT
+while kill -0 "$pid" 2>/dev/null; do sleep 2; done
+sleep 1; kill "$tailpid" 2>/dev/null || true; wait "$tailpid" 2>/dev/null || true
+summary
+grep -qE '^state=(deployed|dry-run)$' "$DIR/latest.status"

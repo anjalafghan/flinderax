@@ -3,7 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { JoyClient } from "./client.ts";
 import { buildServer } from "./server.ts";
-import { maskDigits, rupeesToPaise, txnKey } from "./inbox.ts";
+import { CATEGORIES, SORT_INBOX_PROMPT, maskDigits, shortHash } from "./inbox.ts";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status });
@@ -20,41 +20,11 @@ test("masking hides account, card and phone numbers but keeps amounts and dates"
   expect(m).not.toMatch(/\d{8,}/);
 });
 
-test("rupees become paise exactly, the same as the server's parser", () => {
-  expect(rupeesToPaise("450")).toBe(45000);
-  expect(rupeesToPaise("₹1,250.5")).toBe(125050);
-  expect(rupeesToPaise("0.07")).toBe(7);
-  expect(rupeesToPaise(" 1 00 000.99 ")).toBe(10000099);
-  for (const bad of ["", "-5", "1.234", "1.2.3", "abc", "0", "1e3"])
-    expect(() => rupeesToPaise(bad)).toThrow();
-});
-
-test("keys: an alert keys on its id, hand-typed rows on their fields", async () => {
-  const t = {
-    occurred_on: "2026-11-20",
-    direction: "debit" as const,
-    amount_rupees: "450",
-    merchant: "Chai",
-  };
-  expect(await txnKey({ ...t, alert_id: "al1" }, 45000)).toBe("mcp-txn:a:al1");
-  const a = await txnKey(t, 45000);
-  expect(await txnKey({ ...t, merchant: " chai " }, 45000)).toBe(a);
-  expect(await txnKey({ ...t, occurrence: 2 }, 45000)).not.toBe(a);
-  expect(a.length).toBeLessThanOrEqual(100);
-});
-
-test("the client writes only the allowed paths, always with a key", () => {
-  const c = new JoyClient({
-    baseUrl: "http://x",
-    token: "t",
-    fetch: (async () => json({})) as any,
-  });
-  expect(c.post("/api/ingest/transactions/delete", {}, "k")).rejects.toThrow(
-    "cannot be written",
-  );
-  expect(c.post("/api/ingest/transactions/create", {}, "")).rejects.toThrow(
-    "idempotency key",
-  );
+test("the categories are next's (rules/categories.rs, as generated for the web)", async () => {
+  const src = await Bun.file(new URL("../../web/src/services/generated.ts", import.meta.url).pathname).text();
+  const server = [...src.matchAll(/\{"key":"([a-z_]+)"/g)].map((m) => m[1]);
+  expect(server.length).toBe(29);
+  expect([...CATEGORIES] as string[]).toEqual(server);
 });
 
 async function connect(
@@ -90,7 +60,7 @@ test("money_unrecognized returns masked texts", async () => {
       items: [
         {
           alert_id: "al1",
-          text: "Sent Rs.300 from 123456789012 to X",
+          text: "Sent Rs.300 from 123456789012 to CAFE EXAMPLE",
           source: "sms",
           received_at: "2026-11-20 10:00:00",
         },
@@ -105,74 +75,85 @@ test("money_unrecognized returns masked texts", async () => {
   expect(r.content[0].text).not.toContain("123456789012");
 });
 
-test("add_transaction posts paise with the alert key, then clears the alert", async () => {
-  const { mcp, calls } = await connect((p) =>
-    p.endsWith("/create")
-      ? json({ txn_id: "tx1", status: true })
-      : json({ status: true }),
-  );
-  const r = (await mcp.callTool({
-    name: "money_add_transaction",
-    arguments: {
-      occurred_on: "2026-11-20",
-      direction: "debit",
-      amount_rupees: "1,250.50",
-      merchant: "Zomato",
-      category: "food",
-      alert_id: "al1",
-    },
-  })) as any;
-  expect(r.isError).toBeFalsy();
+test("dismiss and parse are keyed, so a retry is done once", async () => {
+  const { mcp, calls } = await connect(() => json({ status: true }));
+  await mcp.callTool({ name: "money_dismiss_unrecognized", arguments: { alert_id: "al1" } });
+  await mcp.callTool({ name: "money_parse_text", arguments: { text: "Sent Rs.300 to CAFE EXAMPLE" } });
+  await mcp.callTool({ name: "money_parse_text", arguments: { text: "Sent Rs.300 to CAFE EXAMPLE" } });
+  const key = `mcp-parse:${await shortHash("Sent Rs.300 to CAFE EXAMPLE")}`;
   expect(calls).toEqual([
-    {
-      m: "POST",
-      p: "/api/ingest/transactions/create",
-      k: "mcp-txn:a:al1",
-      b: {
-        occurred_on: "2026-11-20",
-        direction: "debit",
-        amount_paise: 125050,
-        merchant: "Zomato",
-        category: "food",
-      },
-    },
-    {
-      m: "POST",
-      p: "/api/ingest/unrecognized/dismiss",
-      k: "mcp-dismiss:al1",
-      b: { alert_id: "al1" },
-    },
+    { m: "POST", p: "/api/ingest/unrecognized/dismiss", k: "mcp-dismiss:al1", b: { alert_id: "al1" } },
+    { m: "POST", p: "/api/ingest/parse", k: key, b: { text: "Sent Rs.300 to CAFE EXAMPLE" } },
+    { m: "POST", p: "/api/ingest/parse", k: key, b: { text: "Sent Rs.300 to CAFE EXAMPLE" } },
   ]);
 });
 
-test("a failed create leaves the alert in the inbox", async () => {
-  const { mcp, calls } = await connect(() =>
-    json({ code: "invalid", field: "category", message: "unknown category" }, 400),
-  );
-  const r = (await mcp.callTool({
-    name: "money_add_transaction",
-    arguments: {
-      occurred_on: "2026-11-20",
-      direction: "debit",
-      amount_rupees: "50",
-      alert_id: "al1",
-    },
-  })) as any;
-  expect(r.isError).toBe(true);
-  expect(r.content[0].text).toBe("unknown category");
-  expect(calls.map((c) => c.p)).toEqual(["/api/ingest/transactions/create"]);
+test("set category and transfer purpose take a fresh key each time (a change back must apply)", async () => {
+  const { mcp, calls } = await connect(() => json({ status: true }));
+  await mcp.callTool({ name: "money_set_category", arguments: { txn_id: "t1", category: "dates" } });
+  await mcp.callTool({ name: "money_set_category", arguments: { txn_id: "t1", category: "dates" } });
+  await mcp.callTool({ name: "money_set_transfer_purpose", arguments: { txn_id: "t2", purpose: "card" } });
+  expect(calls.map((c) => [c.p, c.b])).toEqual([
+    ["/api/ingest/transactions/update", { txn_id: "t1", category: "dates", remember: false }],
+    ["/api/ingest/transactions/update", { txn_id: "t1", category: "dates", remember: false }],
+    ["/api/moves/purpose", { txn_id: "t2", purpose: "card" }],
+  ]);
+  expect(calls[0].k).not.toBe(calls[1].k);
 });
 
-test("a bad amount never reaches the server", async () => {
-  const { mcp, calls } = await connect(() => json({}));
-  const r = (await mcp.callTool({
-    name: "money_add_transaction",
-    arguments: {
-      occurred_on: "2026-11-20",
-      direction: "debit",
-      amount_rupees: "12.345",
-    },
-  })) as any;
-  expect(r.isError).toBe(true);
-  expect(calls).toEqual([]);
+test("the inbox prompt never asks for a tool that is gone", () => {
+  expect(SORT_INBOX_PROMPT).toContain("money_unrecognized");
+  expect(SORT_INBOX_PROMPT).toContain("money_parse_text");
+  expect(SORT_INBOX_PROMPT).toContain("money_dismiss_unrecognized");
+  expect(SORT_INBOX_PROMPT).not.toContain("money_add_transaction");
+});
+
+test("parsing an alert clears it only when the parse answers created (T6-I2)", async () => {
+  for (const [status, cleared] of [["created", true], ["duplicate", false], ["unrecognized", false]] as const) {
+    const { mcp, calls } = await connect((p) => (p === "/api/ingest/parse" ? json({ status, transaction: null }) : json({ status: true })));
+    const r = (await mcp.callTool({ name: "money_parse_text", arguments: { text: "Sent Rs.300 to CAFE EXAMPLE", alert_id: "al7" } })) as any;
+    expect(r.isError).toBeFalsy();
+    expect(calls.map((c) => c.p)).toEqual(cleared ? ["/api/ingest/parse", "/api/ingest/unrecognized/dismiss"] : ["/api/ingest/parse"]);
+    if (cleared) expect(calls[1]).toMatchObject({ k: "mcp-dismiss:al7", b: { alert_id: "al7" } });
+    expect(r.content[0].text).toContain(cleared ? "cleared from the inbox" : "stays in the inbox");
+  }
+});
+
+test("the inbox prompt clears a text only on created, never on duplicate", () => {
+  expect(SORT_INBOX_PROMPT).toContain("alert_id");
+  expect(SORT_INBOX_PROMPT).toContain("only when it answers created");
+  expect(SORT_INBOX_PROMPT).not.toContain("created or duplicate");
+  // The server's duplicate answer does not name the transaction it matched.
+  expect(SORT_INBOX_PROMPT).not.toContain("which existing transaction");
+  expect(SORT_INBOX_PROMPT).toContain("the alert was left in place");
+});
+
+test("two alerts with the same text are two parses, each cleared after its own payment (fix round 2)", async () => {
+  // The server replays a key it has seen (the idempotency layer): a shared key would hand the
+  // second alert the first one's `created` and clear it with no payment made.
+  // This fake answers `created` for both identical texts, which proves only that the keys differ.
+  // The real server would answer `duplicate` the second time (same text, amount and day), and the
+  // second alert would then stay in place.
+  const seen = new Map<string, string>();
+  let created = 0;
+  const { mcp, calls } = await connect((p, init) => {
+    if (p !== "/api/ingest/parse") return json({ status: true });
+    const key = (init.headers as Record<string, string>)["idempotency-key"]!;
+    if (!seen.has(key)) seen.set(key, `tx${++created}`);
+    return json({ status: "created", transaction: { txn_id: seen.get(key) } });
+  });
+  const text = "Sent Rs.300 to CAFE EXAMPLE";
+  for (const alert_id of ["al1", "al2"]) await mcp.callTool({ name: "money_parse_text", arguments: { text, alert_id } });
+  expect(created).toBe(2);
+  const parses = calls.filter((c) => c.p === "/api/ingest/parse");
+  expect(parses[0].k).not.toBe(parses[1].k);
+  expect(calls.map((c) => [c.p, c.b.alert_id ?? null])).toEqual([
+    ["/api/ingest/parse", null],
+    ["/api/ingest/unrecognized/dismiss", "al1"],
+    ["/api/ingest/parse", null],
+    ["/api/ingest/unrecognized/dismiss", "al2"],
+  ]);
+  // The same alert again is the same parse: done once.
+  await mcp.callTool({ name: "money_parse_text", arguments: { text, alert_id: "al1" } });
+  expect(created).toBe(2);
 });

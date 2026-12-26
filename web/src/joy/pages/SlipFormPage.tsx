@@ -1,5 +1,7 @@
+import { PairPicker } from "../components/PairPicker";
+import { JarLoading } from "../components/JarLoading";
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   archiveSlip,
@@ -40,9 +42,7 @@ export default function SlipFormPage() {
 
   if (q.isPending)
     return (
-      <p className="loading" role="status">
-        Opening the slip…
-      </p>
+      <JarLoading>Opening the slip…</JarLoading>
     );
   if (q.isError) {
     return (
@@ -70,10 +70,14 @@ const Back = () => (
 function SlipForm({ id, view }: { id: string | null; view: FormView }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const [s, setS] = useState<FormState>(() => formToState(view));
+  const { state } = useLocation();
+  const draft = !id && state?.slipDraft;
+  const [s, setS] = useState<FormState>(() => ({ ...formToState(view), ...draft }));
   const [error, setError] = useState("");
   const [fieldErr, setFieldErr] = useState<ReturnType<typeof errorField>>(null);
   const [more, setMore] = useState(view.details_open);
+  // A new slip asks for the idea, its cost and how long; the rest waits. Changing one shows it all.
+  const [extra, setExtra] = useState(id !== null || !!draft);
   const [folding, setFolding] = useState(false);
   const [link, setLink] = useState("");
   const [coordsOpen, setCoordsOpen] = useState(false);
@@ -138,6 +142,7 @@ function SlipForm({ id, view }: { id: string | null; view: FormView }) {
         setFolding(false);
         const field = errorField(res.form.error);
         if (field === "hours") setMore(true);
+        if (field === "hours" || field === "location") setExtra(true);
         if (field === "location") setCoordsOpen(true);
         setFieldErr(field);
         setError(res.form.error);
@@ -237,28 +242,6 @@ function SlipForm({ id, view }: { id: string | null; view: FormView }) {
           </p>
         </div>
 
-        <fieldset className="chips chips-setting">
-          <legend>Where does it happen?</legend>
-          <div className="chip-row">
-            {view.settings.map((o) => (
-              <label key={o.value} className={`chip tint-${o.value}`}>
-                <input
-                  type="radio"
-                  name="setting"
-                  value={o.value}
-                  checked={s.setting === o.value}
-                  onChange={() => set("setting", o.value)}
-                  required
-                />
-                <span>
-                  <i className="dot" aria-hidden="true"></i>
-                  {o.label}
-                </span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
-
         <div className="pair">
           <div className="field">
             <label htmlFor="f-cost">Cost for both of us</label>
@@ -304,6 +287,33 @@ function SlipForm({ id, view }: { id: string | null; view: FormView }) {
             </div>
           </div>
         </div>
+
+        <details className="add-more" open={extra} onToggle={(e) => setExtra(e.currentTarget.open)}>
+          <summary>
+            Add more <span className="opt">where, vibes, notes, days it’s on</span>
+          </summary>
+          <div className="add-more-body">
+        <fieldset className="chips chips-setting">
+          <legend>Where does it happen?</legend>
+          <div className="chip-row">
+            {view.settings.map((o) => (
+              <label key={o.value} className={`chip tint-${o.value}`}>
+                <input
+                  type="radio"
+                  name="setting"
+                  value={o.value}
+                  checked={s.setting === o.value}
+                  onChange={() => set("setting", o.value)}
+                  required
+                />
+                <span>
+                  <i className="dot" aria-hidden="true"></i>
+                  {o.label}
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
 
         <fieldset className="chips">
           <legend>Energy</legend>
@@ -569,7 +579,7 @@ function SlipForm({ id, view }: { id: string | null; view: FormView }) {
                 onChange={(e) => set("hours", e.target.value)}
                 autoComplete="off"
                 spellCheck={false}
-                placeholder="e.g. tue-sun 12:00-23:30; mon 18:00-23:00"
+                placeholder="e.g. tue-sun 12:00-23:30"
                 aria-describedby="hours-hint"
                 aria-invalid={fieldErr === "hours" ? true : undefined}
               />
@@ -695,7 +705,7 @@ function SlipForm({ id, view }: { id: string | null; view: FormView }) {
                   value={s.url}
                   onChange={(e) => set("url", e.target.value)}
                   autoComplete="off"
-                  placeholder="https://… booking page or menu"
+                  placeholder="https://…"
                   maxLength={300}
                 />
               </div>
@@ -733,28 +743,11 @@ function SlipForm({ id, view }: { id: string | null; view: FormView }) {
             <legend>
               Pairs well with <span className="opt">optional</span>
             </legend>
-            <p className="hint" id="pairs-hint">
-              Tick slips that make a good double plan with this one. When either
-              is drawn, the jar offers the other.
+            <p className="hint">
+              Slips that make a good double plan with this one. When either is
+              drawn, the jar offers the other.
             </p>
-            <div
-              className="pair-list"
-              role="group"
-              aria-describedby="pairs-hint"
-            >
-              {view.pair_opts.map((o) => (
-                <label key={o.value} className="pair-opt">
-                  <input
-                    type="checkbox"
-                    name="pairs"
-                    value={o.value}
-                    checked={s.pairs.includes(o.value)}
-                    onChange={() => toggle("pairs", o.value)}
-                  />
-                  <span>{o.label}</span>
-                </label>
-              ))}
-            </div>
+            <PairPicker options={view.pair_opts} chosen={s.pairs} onToggle={(v) => toggle("pairs", v)} />
           </fieldset>
         )}
 
@@ -775,6 +768,9 @@ function SlipForm({ id, view }: { id: string | null; view: FormView }) {
             ))}
           </div>
         </fieldset>
+
+          </div>
+        </details>
 
         <div className="write-actions">
           <button

@@ -18,21 +18,16 @@ export const SECTION_COLORS: Record<Section, SectionColors> = Object.fromEntries
   ]),
 ) as Record<Section, SectionColors>;
 
-/** Kept for callers that want a list; all quiet ink tones now. */
-export const PARTY = ["#1c1a17", "#3a342c", "#6b6257", "#8a8073", "#1c1a17", "#3a342c", "#6b6257", "#8a8073"];
-
 const under = (pathname: string, p: string) => pathname === p || pathname.startsWith(`${p}/`);
 
 const PREFIXES: [Section, string[]][] = [
-  ["money", ["/money", "/cards", "/accounts", "/spending", "/plan", "/working"]],
-  ["life", ["/life", "/glance", "/wedding", "/year", "/what-if", "/work", "/health"]],
-  ["us", ["/joy", "/people"]],
-  ["review", ["/week", "/review", "/checkin"]],
-  ["settings", ["/account"]],
+  ["money", ["/money"]],
+  ["us", ["/joy"]],
+  ["settings", ["/me"]],
   ["auth", ["/auth"]],
 ];
 
-/** The section a path belongs to. Mirrors the tab prefixes in components/layout/Header.tsx. */
+/** The section a path belongs to. Mirrors the places in layout/Nav.tsx. */
 export function sectionFor(pathname: string): Section {
   for (const [s, ps] of PREFIXES) if (ps.some((p) => under(pathname, p))) return s;
   return "today";

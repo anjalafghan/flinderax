@@ -1,11 +1,6 @@
-//! Shared helpers for unit tests: a migrated in-memory database and an `AppState` on top of it.
-//!
-//! Running every migration for every test was most of the suite's time, so the migrations run once
-//! per test binary into a template; each test's database starts as a copy of it (SQLite
-//! serialize/deserialize). Every new connection a pool opens gets the copy too, so a pool that
-//! reconnects never comes back empty.
-
-use std::sync::Arc;
+//! Test databases: one migrated template per test binary, copied into each new pool (SQLite
+//! serialize/deserialize), so no test migrates on its own. Shared by the unit tests and, through the
+//! `test-support` feature, the API tests (`tests/api/common.rs`).
 
 use sqlx::{
     SqlitePool,
@@ -13,10 +8,9 @@ use sqlx::{
 };
 use tokio::sync::OnceCell;
 
-use crate::models::AppState;
-
 static TEMPLATE: OnceCell<Vec<u8>> = OnceCell::const_new();
 
+/// The migrated template, as a database file image.
 async fn template() -> &'static [u8] {
     TEMPLATE
         .get_or_init(|| async {
@@ -37,48 +31,22 @@ pub async fn db() -> SqlitePool {
     SqlitePoolOptions::new()
         .max_connections(1)
         .after_connect(move |conn, _| {
-            Box::pin(async move {
-                let buf = SqliteOwnedBuf::try_from(bytes).expect("template is not empty");
-                conn.deserialize(None, buf, false).await
-            })
+            Box::pin(async move { conn.deserialize(None, SqliteOwnedBuf::try_from(bytes).expect("template is not empty"), false).await })
         })
         .connect("sqlite::memory:")
         .await
         .unwrap()
 }
 
-/// A fresh database with these plain users (password `x`, role `user`; the name is the id).
-pub async fn db_with_users(ids: &[&str]) -> SqlitePool {
-    let db = db().await;
-    for id in ids {
-        sqlx::query("INSERT INTO users (user_id, user_name, user_password, user_role) VALUES (?, ?, 'x', 'user')")
-            .bind(id)
-            .bind(id)
-            .execute(&db)
-            .await
-            .unwrap();
-    }
-    db
+/// A fresh, fully migrated database in the file `path` (replaced if it exists), for tests that
+/// need a real file: `VACUUM INTO` from an in-memory database writes into memory, not to disk.
+pub async fn file_db(path: &std::path::Path) -> SqlitePool {
+    std::fs::write(path, template().await).unwrap();
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(path).foreign_keys(true);
+    SqlitePoolOptions::new().max_connections(2).connect_with(options).await.unwrap()
 }
 
-/// The app's state over `db`, with the fixed test signing key.
-pub fn state(db: SqlitePool) -> AppState {
-    let key = rusty_paseto::prelude::PasetoSymmetricKey::<rusty_paseto::core::V4, rusty_paseto::core::Local>::from(
-        rusty_paseto::prelude::Key::from(&[7u8; 32]),
-    );
-    AppState { db, paseto_key: Arc::new(key) }
-}
-
-#[cfg(test)]
-mod tests {
-    #[tokio::test]
-    async fn each_copy_is_migrated_and_independent() {
-        let (a, b) = (super::db_with_users(&["a"]).await, super::db().await);
-        let n = |db: sqlx::SqlitePool| async move { sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM users").fetch_one(&db).await.unwrap() };
-        assert_eq!((n(a.clone()).await, n(b).await), (1, 0));
-        let migrations: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM _sqlx_migrations").fetch_one(&a).await.unwrap();
-        assert_eq!(migrations as usize, sqlx::migrate!().iter().count());
-        let fk: i64 = sqlx::query_scalar("PRAGMA foreign_keys").fetch_one(&a).await.unwrap();
-        assert_eq!(fk, 1, "foreign keys stay on in a copy");
-    }
+/// The usual test state (`AppState::for_tests`) over `db`.
+pub fn state(db: SqlitePool) -> crate::state::AppState {
+    crate::state::AppState::for_tests(db)
 }

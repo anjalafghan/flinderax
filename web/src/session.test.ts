@@ -12,6 +12,8 @@ beforeEach(() => {
   localStorage.setItem("expires_at", "123");
   localStorage.setItem("flinderax-whatif-v1", "[]");
   localStorage.setItem("joy-whatif-v1", "[]");
+  // Writes waiting for a signal (offline.ts) can hold a private check-in: they go at sign-out too.
+  localStorage.setItem("joy-outbox-v1", "[]");
   localStorage.setItem("vite-ui-theme", "light");
   cacheNames = new Set(["joy-shell-v1", "fx-data-aaaa", "joy-data-bbbb"]);
   g.caches = {

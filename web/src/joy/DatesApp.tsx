@@ -1,12 +1,16 @@
+import { JarLoading } from "./components/JarLoading";
 import { lazy, Suspense, useEffect, useRef } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
-import { Header } from "@/components/layout/Header";
 import "./styles/index.css";
 import "./styles/app.css";
 import { Gate } from "./components/Gate";
 import { pageKey } from "./paths";
+// The jar is the index page: loaded with Dates itself, so there is one Suspense wait, not two.
+import JarPage from "./jar/JarPage";
+import { preloadJarFonts } from "./jar/early";
 
-const JarPage = lazy(() => import("./jar/JarPage"));
+// Opened on a Dates page: its fonts are fetched now, beside the code and the data.
+if (typeof location !== "undefined" && location.pathname.startsWith("/joy")) preloadJarFonts();
 const SlipsPage = lazy(() => import("./pages/SlipsPage"));
 const SlipFormPage = lazy(() => import("./pages/SlipFormPage"));
 const MiddlePage = lazy(() => import("./pages/MiddlePage"));
@@ -15,6 +19,7 @@ const MuseumPage = lazy(() => import("./pages/MuseumPage"));
 const RegularsPage = lazy(() => import("./pages/RegularsPage"));
 const RegularPage = lazy(() => import("./pages/RegularPage"));
 const YearPage = lazy(() => import("./pages/YearPage"));
+const CalendarPage = lazy(() => import("./pages/CalendarPage"));
 const MonthPage = lazy(() => import("./pages/MonthPage"));
 
 /** Joy linked the jar to /#middle. The Middle page is its own route now. */
@@ -40,9 +45,7 @@ export default function DatesApp() {
   }, [pathname]);
 
   return (
-    <>
-      <Header />
-      <div className="joy grain" data-page={page}>
+    <div className="joy grain" data-page={page}>
         <a className="visually-hidden" href="#main">
           Skip to content
         </a>
@@ -50,9 +53,7 @@ export default function DatesApp() {
           <main id="main" tabIndex={-1}>
             <Suspense
               fallback={
-                <p className="loading" role="status">
-                  Loading…
-                </p>
+                <JarLoading>Loading…</JarLoading>
               }
             >
               <Routes>
@@ -84,12 +85,13 @@ export default function DatesApp() {
                 <Route path="middle" element={<MiddlePage />} />
                 <Route
                   path="settings"
-                  element={<Navigate to="/account" replace />}
+                  element={<Navigate to="/me/settings" replace />}
                 />
                 <Route path="kept" element={<KeptPage />} />
                 <Route path="museum" element={<MuseumPage />} />
                 <Route path="regulars" element={<RegularsPage />} />
                 <Route path="regulars/:id" element={<RegularPage />} />
+                <Route path="calendar" element={<CalendarPage />} />
                 <Route path="year" element={<YearPage />} />
                 <Route path="year/:y" element={<YearPage />} />
                 <Route path="year/:y/:m" element={<MonthPage />} />
@@ -98,7 +100,6 @@ export default function DatesApp() {
             </Suspense>
           </main>
         </Gate>
-      </div>
-    </>
+    </div>
   );
 }

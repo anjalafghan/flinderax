@@ -1,28 +1,5 @@
-// Regulars: weekday labels, form payloads and error text. Pure.
+// Regulars: weekdays, form payloads and error text. Pure.
 import { ApiError } from "../api";
-
-export const WEEKDAY_PLURALS = [
-  "Sundays",
-  "Mondays",
-  "Tuesdays",
-  "Wednesdays",
-  "Thursdays",
-  "Fridays",
-  "Saturdays",
-] as const;
-
-/** "2,4" -> "Tuesdays and Thursdays" (same as the server's weekdays_label). */
-export function weekdaysLabel(weekdays: string): string {
-  const names = weekdays
-    .split(",")
-    .map((d) => d.trim())
-    .filter((d) => /^\d+$/.test(d))
-    .map((d) => WEEKDAY_PLURALS[Number(d)])
-    .filter((n): n is (typeof WEEKDAY_PLURALS)[number] => n !== undefined);
-  if (names.length === 0) return "";
-  if (names.length === 1) return names[0] as string;
-  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-}
 
 /** The weekdays as the server keeps them: only 0-6, each once, in order. "4,2,4,9,x" -> [2,4]. */
 export function cleanDays(days: ReadonlyArray<string | number>): number[] {
@@ -140,3 +117,12 @@ export function apiMessage(
 
 /** "1 night" / "3 nights" */
 export const nightsWord = (n: number) => (n === 1 ? "night" : "nights");
+
+/** "₹1,200" or "₹1,200.50" back to rupees for an edit box ("1200", "1200.50"); "" when there is no number. */
+export function rupeesFromLabel(label: string): string {
+  // Keeps a fraction ("₹1,200.50" → "1200.50") so an edit that only changes the place keeps the paise.
+  const m = /\d[\d,]*(\.\d{1,2})?/.exec(label);
+  if (!m) return "";
+  const text = m[0].replace(/,/g, "");
+  return /\.0+$/.test(text) ? text.replace(/\.0+$/, "") : text;
+}

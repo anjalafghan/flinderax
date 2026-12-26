@@ -1,22 +1,20 @@
 {
   "name": "joy",
   "private": true,
-  "workspaces": [
-    "web"
-  ],
   "scripts": {
-    "dev": "bun scripts/dev.ts",
-    "build": "bun run --cwd web build",
-    "start": "bun run build && cargo run --release",
-    "test": "cargo test --all-targets && bun run --cwd web test && bun run --cwd mcp test",
-    "typecheck": "bun run --cwd web typecheck && bun run --cwd mcp typecheck",
-    "e2e": "playwright test",
+    "check": "bash scripts/check.sh",
+    "dev": "bash scripts/dev-prod.sh",
+    "e2e": "playwright test -c e2e/playwright.config.ts",
     "release": "bash scripts/release.sh",
+    "deploy": "bash scripts/build-prebuilt.sh && cd target/deploy-stage && fly deploy --depot=false",
+    "deploy:source": "fly deploy --depot=false",
+    "image-smoke": "bash scripts/image-smoke.sh",
     "deploy:status": "bash scripts/deploy-status.sh",
     "deploy:log": "bash scripts/deploy-status.sh -f",
-    "tidy": "bash scripts/tidy-target.sh"
+    "tidy": "bash scripts/tidy-target.sh",
+    "pull-prod": "bash scripts/pull-prod.sh"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.1"
+    "@playwright/test": "^1.66.1"
   }
 }

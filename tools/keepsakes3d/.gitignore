@@ -1,0 +1,5 @@
+# The repository is public and a keepsake holds what a date was (names, lines, bills): the pieces stay on this Mac.
+out/
+pieces/
+labels/
+__pycache__/

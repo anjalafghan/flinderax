@@ -1,5 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M19 7h-1V6a3 3 0 0 0-3-3H5a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-1h1a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2Z" />
-  <circle cx="16" cy="11" r="0.5" fill="currentColor" />
-  <circle cx="19" cy="11" r="0.5" fill="currentColor" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-20 -6 113 113" width="32" height="32">
+  <title>joy</title>
+  <style>
+    svg { fill: #0a0a0a }
+    @media (prefers-color-scheme: dark) { svg { fill: #fff } }
+  </style>
+  <circle cx="16" cy="18" r="12"/>
+  <circle cx="62" cy="12" r="12"/>
+  <path d="M51 33H73V63C73 86 58 101 36 101C17 101 3 90 0 72L21 67C23 76 29 81 36 81C45 81 51 75 51 63Z"/>
 </svg>

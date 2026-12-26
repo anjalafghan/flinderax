@@ -53,17 +53,3 @@ export function pageKey(pathname: string): PageKey {
   }
 }
 
-/** The nav link (data-nav) that should read as current for a page. */
-export function navFor(key: PageKey): "jar" | "slips" | "kept" | "year" | null {
-  switch (key) {
-    case "jar":
-    case "slips":
-    case "kept":
-      return key;
-    case "year":
-    case "month":
-      return "year";
-    default:
-      return null;
-  }
-}

@@ -1,7 +1,6 @@
 /* Small additions to Joy's regular.css: 44 px targets, the upload progress, and nothing wider than 375 px. */
 .joy {
-  .rs-add,
-  .reg-photo-l {
+  .rs-add {
     display: inline-flex;
     align-items: center;
     min-height: 44px;
@@ -11,21 +10,18 @@
     cursor: pointer;
     color: var(--ink-soft);
   }
-  .rs-add:focus-within,
-  .reg-photo-l:focus-within {
+  .rs-add:focus-within {
     outline: 2px solid var(--stamp);
     outline-offset: 2px;
   }
-  .rs-add input,
-  .reg-photo-l input {
+  .rs-add input {
     position: absolute;
     width: 1px;
     height: 1px;
     opacity: 0;
     overflow: hidden;
   }
-  .rs-add,
-  .reg-photo-l {
+  .rs-add {
     position: relative;
   }
   .reg-else summary {
@@ -46,8 +42,48 @@
   .rs-print img {
     max-width: 100%;
   }
-  .rs-night {
+  .rs-night, .rs-actions, .rs-actions form, .rs-actions label, .rs-forms > form, .rl-days {
     min-width: 0;
+  }
+  .rs-forms {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+    gap: 24px;
+    margin: 24px 0;
+    align-items: start;
+  }
+  .rs-forms > form {
+    margin: 0;
+  }
+  .rs-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    max-width: 100%;
+  }
+  .rs-remove {
+    flex-basis: 100%;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--rule);
+  }
+  .rs-night .reg-else-form {
+    align-items: end;
+    gap: 8px;
+    max-width: 100%;
+  }
+  .rs-night .reg-else-form label {
+    flex: 1 1 8rem;
+  }
+  .rs-night .reg-else-form input {
+    width: 100%;
+    font-size: 16px;
+  }
+  .rs-stop {
+    border-top: 1px dashed var(--rule);
+    margin-top: 24px;
+    padding-top: 16px;
   }
   .np-prog {
     display: grid;
@@ -64,7 +100,7 @@
   .np-err {
     margin: 0;
     font-size: var(--step--1);
-    color: var(--stamp);
+    color: hsl(var(--accent-red));
   }
   .rl-form input[type="text"],
   .rl-form input[type="url"],
@@ -74,9 +110,6 @@
   }
   .rl-item {
     min-height: 44px;
-  }
-  .rs-back-row {
-    display: flex;
   }
 }
 
@@ -252,8 +285,21 @@
 
   /* the passport page the nights are stamped on */
   .rs-passport {
+    /* the paper is cream in both themes: the light theme's inks, restated for what sits on it */
+    --foreground: 0 0% 4%;
+    --card: 0 0% 100%;
+    --separator: 0 0% 90%;
+    --muted-foreground: 0 0% 32%;
+    --accent-red: 345 83% 41%;
+    --tint: 0 0% 4%;
+    --fill: 0 0% 40% / 0.1;
+    --ink: hsl(var(--foreground));
+    --ink-soft: hsl(var(--muted-foreground));
+    --rule: hsl(var(--separator));
+    --slip: hsl(var(--card));
+    color-scheme: light;
     position: relative;
-    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
     gap: 26px 18px;
     padding: 34px 26px 30px;
     border-radius: 6px;
@@ -274,6 +320,12 @@
       0 1px 2px rgba(40, 22, 8, 0.25),
       0 22px 40px -22px rgba(40, 22, 8, 0.45);
     color: #2b2433;
+  }
+  .rs-passport .btn-quiet {
+    color: var(--ink);
+  }
+  .rs-passport :focus-visible {
+    outline-color: var(--ink);
   }
   .rs-passport::before {
     content: "";

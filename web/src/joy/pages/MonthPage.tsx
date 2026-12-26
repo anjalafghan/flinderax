@@ -1,3 +1,4 @@
+import { JarLoading } from "../components/JarLoading";
 import { useEffect, useRef } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -7,7 +8,8 @@ import { ApiError } from "../api";
 import { errText } from "../components/useBusy";
 import { Keepsake, KeepsakeDefs } from "../keepsakes/Keepsake";
 import { SceneButton, TuckedPrint } from "../keepsakes/Scene";
-import { sceneFor } from "../keepsakes/scene-find";
+import { keepsakeOf } from "../keepsakes/made";
+import { printOf } from "../photo";
 import { keepsakeFor } from "../keepsakes/pick";
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
@@ -26,9 +28,7 @@ export default function MonthPage() {
   });
   if (q.isPending)
     return (
-      <p className="loading" role="status">
-        Turning to the page…
-      </p>
+      <JarLoading>Turning to the page…</JarLoading>
     );
   if (q.isError) {
     if (q.error instanceof ApiError && q.error.status === 404)
@@ -107,7 +107,7 @@ function Month({ v }: { v: MonthView }) {
       <KeepsakeDefs />
 
       <nav className="m-top" aria-label="Back to the year">
-        <Link className="m-back" to={`/joy/year/${year}`}>
+        <Link className="m-back" to={`/joy/year/${year}#book`}>
           <span aria-hidden="true">←</span> Our {year}
         </Link>
       </nav>
@@ -225,7 +225,7 @@ function Month({ v }: { v: MonthView }) {
             )}
 
             {entries.map((e, i) => {
-              const scene = sceneFor(e.slip_key, e.visit);
+              const scene = keepsakeOf(e.made, e.slip_key, e.visit);
               return scene ? (
                 <article
                   className="m-piece m-entry m-exhibit"
@@ -238,7 +238,7 @@ function Month({ v }: { v: MonthView }) {
                     {e.photo && (
                       <TuckedPrint
                         className="m-ex-print"
-                        src={e.photo}
+                        src={printOf(e.photo)}
                         alt={`Our photo from ${e.title}, ${e.day}`}
                       />
                     )}
@@ -299,7 +299,7 @@ function Month({ v }: { v: MonthView }) {
                       ></span>
                       <span className="m-print-photo">
                         <img
-                          src={e.photo}
+                          src={printOf(e.photo)}
                           alt={`Photo from ${e.title}`}
                           loading="lazy"
                           decoding="async"

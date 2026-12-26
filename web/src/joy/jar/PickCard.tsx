@@ -2,7 +2,7 @@
 // handwritten note for "nothing fits". Pure rendering: JarPage owns the requests and the motion.
 import { useEffect, useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
-import type { ActivityView, PickCard } from "./api";
+import { jarApi, type ActivityView, type PickCard } from "./api";
 import DayPlanView, { Route } from "./DayPlanView";
 import { PUT_BACK_REASONS, type PutBackReason } from "./form";
 import { FOLLOW, YES } from "./swipe";
@@ -13,7 +13,6 @@ export interface CardActions {
   accept: (o: { with?: string; surprise?: boolean }) => void;
   /** Put the slip back; there is no limit. The reason is optional and only "not my thing" teaches taste. */
   putBack: (reason?: PutBackReason) => void;
-  veto: () => void;
   relax: () => void;
   back: () => void;
   planSwapped: () => void;
@@ -53,10 +52,6 @@ const WALK = [
 const SEND = [
   "M20.6 3.6 3.4 10.4c-.7.3-.6 1.2.1 1.4l6.3 1.9 1.9 6.3c.2.7 1.1.8 1.4.1z",
   "M9.8 13.7 20.6 3.6",
-];
-const NOPE = [
-  "M3.6 12a8.4 8.4 0 1 0 16.8 0 8.4 8.4 0 1 0-16.8 0",
-  "M6.2 17.8 17.8 6.2",
 ];
 
 /**
@@ -105,6 +100,41 @@ function ShareLink({
     >
       {children}
     </a>
+  );
+}
+
+/**
+ * Ends an envelope link: a kept plan's (`historyIds`) or, before anything is kept, the slip's
+ * (`slipId`). Shown once there is a link.
+ */
+export function StopSharing({ historyIds = "", slipId }: { historyIds?: string; slipId?: number }) {
+  const [state, setState] = useState<"idle" | "busy" | "done" | "err">("idle");
+  const id = Number(historyIds.split(",")[0]);
+  if (!id && !slipId) return null;
+  if (state === "done")
+    return (
+      <p className="share-note" role="status">
+        The link has stopped opening.
+      </p>
+    );
+  return (
+    <p className="share-note">
+      <button
+        className="share"
+        type="button"
+        disabled={state === "busy"}
+        onClick={() => {
+          setState("busy");
+          (id ? jarApi.unshare(id) : jarApi.unshareSlip(slipId!)).then(
+            () => setState("done"),
+            () => setState("err"),
+          );
+        }}
+      >
+        <span>Stop sharing the link</span>
+      </button>
+      {state === "err" && <span role="alert"> That didn’t work. Try again.</span>}
+    </p>
   );
 }
 
@@ -469,6 +499,7 @@ export function SlipView({
               <p className="share-note">
                 The plan goes as an envelope: a link that opens like a card.
               </p>
+              <StopSharing historyIds={card.history_ids} />
             </>
           )}
           {card.plan && (
@@ -575,7 +606,7 @@ export function SlipView({
                 : "Swipe right to say yes."}
             </p>
           )}
-          {(card.can_surprise || card.can_veto || card.share_text) && (
+          {(card.can_surprise || card.share_text) && (
             <div className="slip-more">
               {card.can_surprise && (
                 <span className="f-surprise" style={{ display: "contents" }}>
@@ -591,31 +622,13 @@ export function SlipView({
                 </span>
               )}
               {card.share_text && (
-                <ShareLink card={card} busy={busy}>
-                  <I d={SEND} />
-                  <span>Ask {card.partner} what they think (WhatsApp)</span>
-                </ShareLink>
-              )}
-              {card.can_veto && (
-                <button
-                  className="share f-veto"
-                  type="button"
-                  disabled={busy}
-                  onClick={actions.veto}
-                >
-                  <I d={NOPE} />
-                  <span>
-                    Never suggest this
-                    <span className="visually-hidden">
-                      : take “{a.title}” out of the jar for good
-                    </span>
-                  </span>
-                </button>
-              )}
-              {card.can_veto && (
-                <p className="veto-note">
-                  {card.partner} will see it was skipped.
-                </p>
+                <>
+                  <ShareLink card={card} busy={busy}>
+                    <I d={SEND} />
+                    <span>Ask {card.partner} what they think (WhatsApp)</span>
+                  </ShareLink>
+                  <StopSharing slipId={a.id} />
+                </>
               )}
             </div>
           )}

@@ -1,24 +1,4 @@
 /* Ported from Joy static/year.css; scoped to .joy so it can't reach the rest of Flinderax. */
-@keyframes y-twinkle {
-  0%,
-  100% {
-    opacity: 0.35;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-@keyframes y-drift {
-  0%,
-  100% {
-    transform: translate(0, 0);
-    opacity: 0.5;
-  }
-  50% {
-    transform: translate(5px, -12px);
-    opacity: 1;
-  }
-}
 /* ── motion ──────────────────────────────────────────────── */
 @keyframes y-settle {
   from {
@@ -84,11 +64,6 @@
     opacity: 0;
   }
 }
-@keyframes y-fade {
-  from {
-    opacity: 0;
-  }
-}
 
 .joy {
   /* Our 2026: the year in review. The jar at night: fairy lights, a glowing jar holding a slip per
@@ -115,42 +90,6 @@
   }
   .y-stage {
     position: relative;
-  }
-  /* ── after dark: fairy lights over the page ──────────────── */
-  .y-sky {
-    display: none;
-  }
-  :where(.dark) & {
-    .y-sky {
-      display: block;
-      position: absolute;
-      top: -8px;
-      left: 50%;
-      width: 100vw;
-      height: 110px;
-      margin-left: -50vw;
-      overflow: hidden;
-      pointer-events: none;
-    }
-    .y-sky svg {
-      position: absolute;
-      left: 50%;
-      top: 0;
-      margin-left: -640px;
-    }
-  }
-  .y-wire {
-    fill: none;
-    stroke: #3a3346;
-    stroke-width: 1.5;
-  }
-  .y-bulbs {
-    fill: #ffd58a;
-  }
-  /* Gradient glows, not blur filters: a filter re-rasterises on every twinkle frame. */
-  .y-bulb {
-    fill: url(#y-bulb-glow);
-    animation: y-twinkle 2.8s ease-in-out var(--d, 0s) infinite;
   }
   /* ── other years ─────────────────────────────────────────── */
   .y-years {
@@ -302,100 +241,6 @@
     box-shadow: inset 0 0 0 3px
       color-mix(in srgb, var(--stamp-ink) 25%, transparent);
   }
-  /* the jar: glass outline in ink by day; by night it glows and the fireflies come out */
-  .y-jar {
-    --jar-line: color-mix(in srgb, var(--ink) 45%, transparent);
-    flex: none;
-    width: clamp(150px, 40vw, 260px);
-    height: auto;
-    margin: 0 clamp(0px, 2vw, 24px) 0 auto;
-    overflow: visible;
-  }
-  .y-jar-glow {
-    opacity: 0;
-  }
-  .y-jar-shadow {
-    fill: #000;
-    opacity: 0.12;
-  }
-  .y-jar-glass {
-    fill: #ffe6b8;
-    opacity: 0.07;
-  }
-  .y-jar-line {
-    fill: none;
-    stroke: var(--jar-line);
-    stroke-width: 2.5;
-  }
-  .y-jar-shine {
-    fill: none;
-    stroke: var(--jar-line);
-    stroke-opacity: 0.5;
-    stroke-width: 6;
-    stroke-linecap: round;
-  }
-  .y-jar-shine-s {
-    stroke-width: 4;
-  }
-  .y-jar-hole {
-    fill: var(--paper);
-  }
-  .y-jar-tag {
-    font: 700 21px var(--font-hand);
-    fill: #7a1c13;
-  }
-  .y-jar-slip rect {
-    fill: #f2cfc6;
-  }
-  .y-jar-slip line {
-    stroke: #000;
-    stroke-opacity: 0.15;
-  }
-  .y-jar-slip[data-kind="home"] rect {
-    fill: #f3dfa2;
-  }
-  .y-jar-slip[data-kind="apart"] rect {
-    fill: #d8c8ec;
-  }
-  .y-jar-slip[data-kind="day_trip"] rect {
-    fill: #cfe0c3;
-  }
-  .y-jar-slip[data-kind="travel"] rect {
-    fill: #b9d3e6;
-  }
-  .y-jar-slip:nth-child(3n) rect {
-    filter: brightness(1.05);
-  }
-  .y-flies {
-    fill: #ffe7a3;
-    display: none;
-  }
-  .y-fly {
-    fill: url(#y-fly-glow);
-    transform-box: fill-box;
-    animation: y-drift 5.5s ease-in-out var(--d, 0s) infinite;
-  }
-  :where(.dark) & {
-    .y-jar {
-      --jar-line: rgba(243, 230, 210, .55);
-    }
-    .y-jar-glow {
-      opacity: 1;
-    }
-    .y-jar-shadow {
-      opacity: 0.4;
-    }
-    .y-jar-shine {
-      stroke: #fff;
-      stroke-opacity: 0.32;
-    }
-    .y-jar-shine-s {
-      stroke-opacity: 0.25;
-    }
-    .y-flies {
-      display: inline;
-    }
-  }
   /* ── the spread: two pages of grid paper, ring-bound ─────── */
   .y-spread {
     position: relative;
@@ -416,11 +261,6 @@
   }
   .y-postmark {
     display: none;
-  }
-  .y-album {
-    position: relative;
-    display: grid;
-    gap: 34px;
   }
   .y-page {
     --ink-pen: #2b1d12;
@@ -499,9 +339,6 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-  }
-  .y-rings {
-    display: none;
   }
   /* handwriting: Caveat only at 20px and up (DESIGN.md) */
   .y-hand-h {
@@ -735,9 +572,6 @@
   .y-tape-dot {
     background: var(--tape-dot);
   }
-  .y-tape-grid {
-    background: var(--tape-grid);
-  }
   /* kinds of night: a strip of washi per kind, as long as it was common */
   .y-kinds {
     gap: 14px;
@@ -914,7 +748,7 @@
   }
   .y-ticket-big {
     margin: 0;
-    font-size: clamp(2.5rem, 11vw, 3.625rem);
+    font-size: clamp(1.75rem, 8.5vw, 3.625rem);
     font-weight: 700;
     line-height: 1.05;
     letter-spacing: -0.02em;
@@ -1267,6 +1101,10 @@
     background: none;
     cursor: zoom-in;
   }
+  /* The print's height comes from its 4:5 frame, not from the figure (100% of it squashed the caption). */
+  .y-frame.y-open {
+    height: auto;
+  }
   .y-open:focus-visible {
     outline: 2px solid currentColor;
     outline-offset: 3px;
@@ -1540,11 +1378,6 @@
     .y-head {
       padding-top: 64px;
     }
-    .y-album {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-      gap: 0;
-      rotate: -0.5deg;
-    }
     .y-page::before {
       content: none;
     }
@@ -1557,55 +1390,6 @@
       padding: 52px 52px 60px 56px;
       border-radius: 2px 8px 8px 2px;
       box-shadow: none;
-    }
-    .y-rings {
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      align-items: center;
-      position: absolute;
-      top: 18px;
-      bottom: 18px;
-      left: 50%;
-      width: 44px;
-      margin-left: -22px;
-      z-index: 3;
-      pointer-events: none;
-    }
-    .y-rings span {
-      position: relative;
-      width: 44px;
-      height: 14px;
-    }
-    .y-rings span::before {
-      content: "";
-      position: absolute;
-      left: 6px;
-      right: 6px;
-      top: 1px;
-      height: 12px;
-      box-sizing: border-box;
-      border-radius: 8px;
-      border: 3px solid #8c8a93;
-      border-top-color: #e4e2ea;
-      border-bottom-color: #55535c;
-      box-shadow: 0 2px 2px rgba(0, 0, 0, 0.45);
-    }
-    .y-rings span::after {
-      content: "";
-      position: absolute;
-      left: 1px;
-      right: 1px;
-      top: 4px;
-      height: 7px;
-      opacity: 0.7;
-      background:
-        radial-gradient(circle at 3.5px 3.5px, #2a1d12 3.5px, transparent 4px),
-        radial-gradient(
-          circle at calc(100% - 3.5px) 3.5px,
-          #2a1d12 3.5px,
-          transparent 4px
-        );
     }
     /* the postmark thuds onto the corner of the spread */
     .y-postmark {

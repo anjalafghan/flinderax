@@ -1,0 +1,431 @@
+.joy-summary,
+.joy-overview {
+  --sage: #246545;
+  --gold: #865010;
+  --alert: #a52f28;
+  --ink: #171719;
+  --dim: #54545d;
+  --edge: #dedee3;
+  --paper: #fff;
+  --inset: #f5f5f7;
+  --tint: var(--sage);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.dark :is(.joy-summary, .joy-overview) {
+  --sage: #9ad4b4;
+  --gold: #e8b87d;
+  --alert: #f0948e;
+  --ink: #f5f5f7;
+  --dim: #b3b3be;
+  --edge: #25252c;
+  --paper: #0c0c0f;
+  --inset: #16161b;
+}
+.dark body:has(.joy-overview, .joy-summary) {
+  background: #000;
+}
+.joy-overview {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  gap: 14px;
+}
+.pot-heading,
+.joy-block h2,
+.joy-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pot-heading {
+  justify-content: space-between;
+}
+.pot-heading > span {
+  flex: none;
+  font-size: 12px;
+  line-height: 1.4;
+  border-radius: 99px;
+  background: var(--paper);
+  padding: 7px 12px;
+  border: 1px solid var(--edge);
+}
+.pot-heading > span:before {
+  content: "●";
+  font-size: 9px;
+  margin-right: 7px;
+  vertical-align: 2px;
+}
+.pot-heading > h1 {
+  font-size: 18px;
+  letter-spacing: -0.45px;
+}
+.joy-overview > .pot-heading + p {
+  margin-top: -10px;
+  color: var(--dim);
+}
+.joy-overview .pot-tile,
+.joy-block,
+.over-action {
+  background: var(--paper);
+  border: 1px solid var(--edge);
+  border-radius: 19px;
+  min-width: 0;
+  padding: clamp(12px, 3vw, 19px);
+}
+.joy-overview .pot-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-wrap: anywhere;
+  align-items: stretch;
+}
+.joy-overview .pot-tile:hover {
+  border-color: var(--tint);
+}
+.joy-overview .dates,
+.date-check {
+  --tint: var(--gold);
+}
+.joy-overview .has-over {
+  --tint: var(--alert);
+  border-color: color-mix(in srgb, var(--alert) 36%, var(--edge));
+}
+.pot-tile h2,
+.joy-overview button.pot-tile > span:first-child {
+  font-size: 14px;
+  font-weight: 510;
+  color: var(--dim);
+}
+.pot-tile button {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  text-align: left;
+  gap: 8px;
+  cursor: pointer;
+  color: var(--dim);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.pot-tile strong {
+  font-size: clamp(19px, 6vw, 34px);
+  font-weight: 620;
+  letter-spacing: -0.045em;
+  line-height: 1.2;
+  color: var(--ink);
+}
+.pot-tile.dates strong,
+.date-check h2 svg {
+  color: var(--gold);
+}
+.pot-tile .trace {
+  color: var(--tint);
+  margin-top: auto;
+  padding-top: 4px;
+  font-weight: 540;
+}
+.joy-overview .concern,
+.joy-summary .concern,
+.joy-overview .over-action {
+  color: var(--alert);
+}
+.joy-overview .positive,
+.joy-summary .positive {
+  color: var(--sage);
+}
+.joy-overview .over-action {
+  font-size: 14px;
+  font-weight: 550;
+  background: color-mix(in srgb, var(--alert) 9%, var(--paper));
+  padding: 14px 16px;
+}
+.joy-block {
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.joy-block h2 {
+  font-size: 17px;
+  font-weight: 590;
+  letter-spacing: -0.35px;
+  margin: 0 0 12px;
+}
+.joy-block h2 span {
+  margin-left: auto;
+  color: var(--dim);
+  letter-spacing: 0;
+  font-weight: 450;
+  font-size: 12px;
+}
+.joy-block h2 svg,
+.joy-line > svg {
+  color: var(--tint);
+}
+.joy-block p {
+  font-size: 14px;
+  color: var(--dim);
+  margin: 8px 0;
+}
+.joy-block b {
+  color: var(--ink);
+  font-weight: 570;
+}
+.check-inputs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 12px 0;
+}
+.check-inputs label {
+  color: var(--dim);
+  font-size: 13px;
+}
+.check-inputs input {
+  background: var(--inset);
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  color: var(--ink);
+  width: 100%;
+  display: block;
+  min-height: 46px;
+  padding: 10px 12px;
+  font-size: 16px;
+  margin-top: 5px;
+}
+.check-gap {
+  padding: 14px;
+  border-radius: 13px;
+  background: var(--inset);
+  margin-top: 12px;
+}
+.date-check a {
+  color: var(--tint);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  display: inline-block;
+  padding: 7px 0;
+}
+.joy-summary {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 18px;
+  align-items: start;
+}
+.joy-number {
+  font-size: 32px;
+  letter-spacing: -1px;
+  font-weight: 610;
+}
+.joy-line,
+.joy-goal,
+.joy-block summary {
+  padding: 14px 0;
+  cursor: pointer;
+}
+.joy-line {
+  width: 100%;
+  text-align: left;
+  justify-content: space-between;
+}
+.joy-line span {
+  flex: 1;
+  min-width: 0;
+}
+.joy-line b {
+  flex-shrink: 0;
+}
+.joy-line + .joy-line,
+.joy-goal + .joy-goal {
+  border-top: 1px solid var(--edge);
+}
+.joy-block small {
+  display: block;
+  color: var(--dim);
+  margin-top: 2px;
+  font-size: 12px;
+}
+.joy-goal {
+  display: block;
+}
+.joy-block summary {
+  color: var(--tint);
+}
+.joy-line:hover,
+.joy-goal:hover {
+  color: var(--sage);
+}
+@media (min-width: 850px) {
+  .joy-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .joy-overview .pot-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .joy-overview .pot-tile button {
+    font-size: 14px;
+  }
+}
+@media (max-width: 370px) {
+  .joy-overview .pot-tile {
+    padding: 10px;
+  }
+  .pot-tile strong {
+    font-size: 18px;
+  }
+  .joy-overview .pot-grid,
+  .joy-overview .pair {
+    gap: 7px;
+  }
+}
+
+/* Two bank-card faces, with a shallow raised stack and a moving foil highlight. */
+.joy-overview .pair {
+  perspective: 1100px;
+  padding-top: 12px;
+}
+.joy-overview .pair .pot-tile {
+  --face: #68dbbc;
+  position: relative;
+  isolation: isolate;
+  border-radius: 22px;
+  background: radial-gradient(ellipse at top right, color-mix(in srgb, var(--face) 24%, transparent), transparent 72%),
+    linear-gradient(140deg, color-mix(in srgb, var(--face) 9%, var(--paper)), var(--paper) 77%);
+  border: 1px solid color-mix(in srgb, var(--face) 28%, var(--edge));
+  box-shadow: 0 -5px 0 -1px color-mix(in srgb, var(--face) 50%, var(--paper)), 0 -10px 0 -3px color-mix(in srgb, var(--face) 20%, var(--paper)),
+    inset 0 1px 0 #ffffff28, 0 10px 25px #0002;
+}
+.joy-overview .pair .dates {
+  --face: #f9ad63;
+}
+.pair .pot-tile:before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  z-index: -1;
+  background: linear-gradient(115deg, transparent 33%, #ffffff12 48%, transparent 62%);
+  background-size: 240% 100%;
+  background-position: 95% 0;
+}
+.pair h2 {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--ink);
+  font-weight: 600;
+}
+.stack-mark {
+  display: inline-flex;
+  padding-right: 3px;
+  height: 21px;
+  align-items: center;
+  perspective: 65px;
+}
+.stack-mark i {
+  display: block;
+  width: 17px;
+  height: 20px;
+  border-radius: 5px;
+  margin-left: -10px;
+  transform: rotateY(-34deg) rotateZ(-8deg);
+  box-shadow: -1px 1px 4px #0003;
+  background: linear-gradient(140deg, #fff8, transparent 65%), var(--face);
+}
+.stack-mark i:first-child {
+  opacity: 0.42;
+}
+.stack-mark i:nth-child(2) {
+  opacity: 0.75;
+}
+.pair .pot-tile button {
+  width: 100%;
+}
+.pair .pot-tile .trace {
+  margin-top: auto;
+  padding-top: 8px;
+}
+.joy-summary:has(> .net-route) {
+  display: block;
+}
+.net-route {
+  display: grid;
+  gap: 4px;
+  border-radius: 15px;
+  background: var(--inset);
+  padding: 15px;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.net-route small {
+  color: var(--dim);
+  font-size: 12px;
+}
+.net-route b {
+  color: var(--sage);
+  font-size: 24px;
+  font-weight: 620;
+  letter-spacing: -0.025em;
+}
+.net-route p {
+  margin: 3px 0;
+  color: var(--dim);
+}
+.joy-block.maths summary,
+.joy-summary details summary {
+  cursor: pointer;
+  padding-block: 5px;
+}
+.joy-block.maths a,
+.joy-summary details a {
+  display: inline-block;
+  color: var(--sage);
+  padding-block: 9px;
+}
+.joy-block.maths p {
+  margin: 8px 0;
+  color: var(--dim);
+}
+@media (min-width: 850px) {
+  .joy-overview .pair .pot-tile {
+    padding: 24px;
+  }
+  .joy-overview .pair strong {
+    font-size: 40px;
+  }
+
+}
+.pair .pot-tile {
+  transition: transform 0.32s cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+.pair .pot-tile:before {
+  transition: background-position 0.65s ease;
+}
+.pair .pot-tile:is(:focus-within, :active):before {
+  background-position: 5% 0;
+}
+.pair .pot-tile:active {
+  transform: rotateX(-3deg) scale(0.98);
+}
+@media (hover: hover) {
+  .pair .pot-tile:hover {
+    transform: translateY(-4px) rotateX(2deg) rotateY(-1deg);
+  }
+  .pair .pot-tile:hover:before {
+    background-position: 5% 0;
+  }
+}
+.joy-block.maths summary, .joy-summary details summary, .joy-block.maths a, .joy-summary details a, .net-route a {min-height:44px; padding-block:12px;}
+
+.joy-summary > details.joy-block {
+  padding-block: 6px;
+}
+.joy-summary > details.joy-block > summary {
+  color: var(--ink);
+  font-weight: 600;
+}
+.joy-summary details a.joy-line {
+  display: flex;
+  color: inherit;
+}

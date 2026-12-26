@@ -1,3 +1,6 @@
+import { DiaryRow } from "../kept/DiaryRow";
+import { isDone } from "../kept/diary";
+import { JarLoading } from "../components/JarLoading";
 import {
   useCallback,
   useEffect,
@@ -7,20 +10,21 @@ import {
   type KeyboardEvent,
 } from "react";
 import { RollingNumber } from "@/components/ui/rolling";
+import { todayIst } from "@/utils/day";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Go } from "../api";
-import { errText } from "../components/useBusy";
+import { errText, useBusy } from "../components/useBusy";
 import { mapGoTo } from "../paths";
 import { clearPutbacks, getKept, keptKey } from "../kept/api";
 import { Budget, CustomDateFold } from "../kept/Budget";
 import { useFold } from "../kept/useFold";
 import { KeptContext, type FinishOptions, type KeptCtx } from "../kept/ctx";
 import { Defs } from "../kept/Defs";
+import { HandMarkedDays } from "../kept/Dress";
 import {
   dateWord,
   flatIds,
-  isoToday,
   moveFor,
   sinceLabel,
   splitTo,
@@ -28,14 +32,15 @@ import {
 } from "../kept/helpers";
 import { behavior, nextFrame, useDealIn } from "../kept/motion";
 import { SealedSlip, Slip } from "../kept/Slip";
-import { sceneFor, visitsOf } from "../keepsakes/scene-find";
+import { keepsakeOf } from "../keepsakes/made";
+import { visitsOf } from "../keepsakes/scene-find";
 import "../kept/kept.css";
+import { ScrollFade } from "@/components/ui/scroll-fade";
 
 const KEPT_PATH = "/joy/kept";
 
-/** The id-or-selector a hash points at; the savings anchor lands on its heading. */
+/** The id-or-selector a hash points at. */
 function hashSelector(hash: string): string {
-  if (hash === "#k-savings") return "#k-savings-h";
   return /^#[\w-]+$/.test(hash) ? hash : "";
 }
 
@@ -91,6 +96,19 @@ export default function KeptPage() {
     [qc],
   );
 
+  const [clearErr, setClearErr] = useState("");
+  const clearing = useBusy();
+  const clearList = () =>
+    void clearing.run(async () => {
+      setClearErr("");
+      try {
+        await clearPutbacks();
+        await refresh();
+      } catch (e) {
+        setClearErr(errText(e));
+      }
+    });
+
   const finish = useCallback(
     async (go: Go, opts: FinishOptions = {}) => {
       const dest = mapGoTo(go.to);
@@ -119,30 +137,46 @@ export default function KeptPage() {
   );
 
   const months = q.data?.months;
+  // Finished dates start as diary lines. Settled once, when the page opens: a card in use never folds
+  // itself away because it has just been rated. The one a link names opens.
+  const [folded, setFolded] = useState<Set<number> | null>(null);
+  if (months && !folded) {
+    const today = todayIst();
+    setFolded(new Set(months.flatMap((m) => m.items).filter((h) => isDone(h, today) && hash !== `#k${h.id}`).map((h) => h.id)));
+  }
+  const unfold = useCallback(
+    (id: number) => {
+      setFolded((f) => new Set([...(f ?? [])].filter((x) => x !== id)));
+      requestAnimationFrame(() => focusTo(`#k${id}`));
+    },
+    [],
+  );
   const dealt = useDealIn(book, months);
   // Each date that has happened gets its own illustrated keepsake, when one was drawn for that slip.
   const scenes = useMemo(() => {
     const done = (months ?? [])
       .flatMap((m) => m.items)
-      .filter((h) => !h.sealed && h.day && h.day <= isoToday());
+      .filter((h) => !h.sealed && h.day && h.day <= todayIst());
     const visits = visitsOf(done);
     return new Map(
-      done.map((h) => [h.id, sceneFor(h.title, visits.get(h.id))] as const),
+      done.map((h) => [h.id, keepsakeOf(h.made, h.title, visits.get(h.id))] as const),
     );
   }, [months]);
 
-  // Landing on #k12 / #k-savings brings that into view once, after the data is there.
+  // Landing on #k12 / #k-budget brings that into view once, after the data is there.
   useEffect(() => {
     if (!q.data || handled.current === hash) return;
     handled.current = hash;
     if (hash === "#add") {
       openAdd();
+      // Cleared, so the next link to #add opens the form again.
+      navigate({ hash: "" }, { replace: true });
       return;
     }
     const sel = hashSelector(hash);
     if (sel && !/^#(k-)?budget$/.test(hash))
       requestAnimationFrame(() => focusTo(sel, /^#k\d+$/.test(sel)));
-  }, [q.data, hash, openAdd]);
+  }, [q.data, hash, openAdd, navigate]);
 
   // The book is a list of slips: j/k anywhere in it, arrows and Home/End once a slip has focus.
   const ids = useMemo(() => flatIds(months ?? []), [months]);
@@ -151,8 +185,8 @@ export default function KeptPage() {
     const t = e.target as HTMLElement;
     if (t.closest("input, textarea, select, summary, [contenteditable='true']"))
       return;
-    const slip = t.closest<HTMLElement>(".k-slip");
-    const move = moveFor(e.key, t.classList.contains("k-slip"));
+    const slip = t.closest<HTMLElement>(".k-slip, .k-row");
+    const move = moveFor(e.key, t.matches(".k-slip, .k-row"));
     if (!move) return;
     const cur = slip ? ids.indexOf(Number(slip.id.slice(1))) : -1;
     const next = stepIndex(ids.length, cur, move);
@@ -163,9 +197,7 @@ export default function KeptPage() {
 
   if (q.isPending)
     return (
-      <p className="loading" role="status">
-        Opening the keepsake box…
-      </p>
+      <JarLoading>Opening the keepsake box…</JarLoading>
     );
   if (q.isError) {
     return (
@@ -213,19 +245,23 @@ export default function KeptPage() {
             </p>
           )}
           {v.kept > 0 && (
-            <p className="k-year">
-              <Link to="/joy/year">
-                Our year so far <span aria-hidden="true">→</span>
-              </Link>
-              {" · "}
-              <Link to="/joy/year#wall">See all our photos</Link>
-              {showMoney && (
-                <>
-                  {" · "}
-                  <a href="#k-budget">Budget and savings</a>
-                </>
-              )}
-            </p>
+            <div className="k-year">
+              <ScrollFade className="k-year-row">
+                <Link to="/joy/year">
+                  Our year so far <span aria-hidden="true">→</span>
+                </Link>
+                <span className="k-sep">·</span>
+                <Link to="/joy/year#wall">See all our photos</Link>
+                <span className="k-sep">·</span>
+                <Link viewTransition to="/me#together">My habits</Link>
+                {showMoney && (
+                  <>
+                    <span className="k-sep">·</span>
+                    <a href="#k-budget">Budget</a>
+                  </>
+                )}
+              </ScrollFade>
+            </div>
           )}
           <CustomDateFold fold={addFold} />
         </header>
@@ -300,11 +336,14 @@ export default function KeptPage() {
                     {m.items.map((h, i) =>
                       h.sealed ? (
                         <SealedSlip key={h.id} h={h} index={i} />
+                      ) : folded?.has(h.id) ? (
+                        <DiaryRow key={h.id} h={h} onOpen={() => unfold(h.id)} />
                       ) : (
                         <Slip
                           key={h.id}
                           h={h}
                           index={i}
+                          compact={!isDone(h, todayIst()) && hash !== `#k${h.id}`}
                           scene={scenes.get(h.id) ?? null}
                         />
                       ),
@@ -331,15 +370,19 @@ export default function KeptPage() {
               <button
                 type="button"
                 className="btn"
+                disabled={clearing.busy}
                 onClick={() =>
-                  void clearPutbacks()
-                    .then(() => refresh())
-                    .catch(() => {})
+                  window.confirm("Clear the list of slips you put back?") && clearList()
                 }
               >
                 Reset: clear this list
               </button>
             </p>
+            {clearErr && (
+              <p className="k-form-err" role="alert">
+                {clearErr}
+              </p>
+            )}
             <details className="k-foot-more">
               <summary>Which {v.skipped.length === 1 ? "one" : "ones"}</summary>
               <ul role="list">
@@ -352,6 +395,8 @@ export default function KeptPage() {
             </details>
           </aside>
         )}
+
+        <HandMarkedDays />
 
         {showMoney && (
           <section className="k-money-sec" aria-labelledby="k-money-h">

@@ -1,20 +1,19 @@
+import { JarLoading } from "../components/JarLoading";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { StarterPacks } from "../components/StarterPacks";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
+import { ScrollFade } from "@/components/ui/scroll-fade";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   archiveSlip,
-  clearVetoes,
   deleteSlip,
   getSlips,
   keys,
   restoreAllSlips,
   restoreSlip,
-  unvetoSlip,
-  wantSlip,
   type ActivityView,
 } from "../api";
-import { filterGroups, slipsWord } from "../slips";
+import { ANY, type Narrow, filterGroups, moods, narrows, slipsWord } from "../slips";
 import { createUndoTimer } from "../undo";
 import { ErrorState } from "../components/ErrorState";
 import { errText, useBusy } from "../components/useBusy";
@@ -23,6 +22,8 @@ import { SceneArt } from "../keepsakes/Scene";
 import { sceneFor } from "../keepsakes/scene-find";
 import { prefersReducedMotion } from "@/utils/motion";
 
+/** Slips are drawn this many at a time: there are hundreds. */
+const BATCH = 24;
 const reduced = () => prefersReducedMotion();
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -49,7 +50,23 @@ export default function SlipsPage() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: keys.slips, queryFn: getSlips });
   const { busy, run } = useBusy();
-  const [query, setQuery] = useState("");
+  const [query, setQueryText] = useState("");
+  const [by, setNarrow] = useState<Narrow>(ANY);
+  const [limit, setLimit] = useState(BATCH);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [jump, setJump] = useState("");
+  const { hash } = useLocation();
+  const more = useRef<HTMLButtonElement>(null);
+  const cameTo = useRef("");
+  // A new search or filter starts again from the top of its list.
+  const setQuery = (v: string) => {
+    setQueryText(v);
+    setLimit(BATCH);
+  };
+  const setBy = (v: Narrow) => {
+    setNarrow(v);
+    setLimit(BATCH);
+  };
   const [leaving, setLeaving] = useState<number | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [error, setError] = useState("");
@@ -92,6 +109,73 @@ export default function SlipsPage() {
   // The toast is a polite live region: it is announced, never focused. Undo stays a normal
   // tab stop, and the clock above pauses while focus is inside it.
 
+  const filtered = q.data ? filterGroups(q.data.groups, query, by) : null;
+  const order = filtered?.shown.flatMap((g) => g.items.map((a) => a.id)) ?? [];
+  const hasMore = order.length > limit;
+
+  /** How many slips must be drawn for `g-<group>` or `slip-<id>` to be on the page; 0 when it names neither. */
+  const need = (target: string) => {
+    if (!filtered) return 0;
+    if (target.startsWith("slip-")) return order.indexOf(Number(target.slice(5))) + 1;
+    let before = 0;
+    for (const { group, items } of filtered.shown) {
+      if (target === `g-${group.key}`) return before + Math.min(items.length, BATCH);
+      before += items.length;
+    }
+    return 0;
+  };
+  const goTo = (target: string) => {
+    const n = need(target);
+    if (n === 0) return;
+    setLimit((l) => Math.max(l, n));
+    setJump(target);
+  };
+
+  // An address that names a group or a slip further down draws as far as it, once.
+  useEffect(() => {
+    if (!q.data || !hash || cameTo.current === hash) return;
+    cameTo.current = hash;
+    goTo(hash.slice(1));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reads this render's list; runs only when these change
+  }, [hash, q.data]);
+
+  useEffect(() => {
+    if (!jump) return;
+    const el = document.getElementById(jump);
+    if (!el) return;
+    // Groups far off screen are only sized by a guess until they come near, so aim again as they settle.
+    let tries = 12;
+    let frame = 0;
+    const aim = () => {
+      const before = el.getBoundingClientRect().top;
+      el.scrollIntoView({ block: "start" });
+      if (--tries > 0 && (tries > 9 || Math.abs(el.getBoundingClientRect().top - before) > 2)) frame = requestAnimationFrame(aim);
+    };
+    aim();
+    el.querySelector<HTMLElement>(".slip-link")?.focus({ preventScroll: true });
+    if (jump.startsWith("g-")) {
+      el.tabIndex = -1;
+      el.focus({ preventScroll: true });
+    }
+    // Cleared only once aimed, so the next jump to the same place counts again.
+    const done = setTimeout(() => setJump(""), 400);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(done);
+    };
+  }, [jump, limit]);
+
+  // The next batch comes before the end is reached; the button is there when that can't be watched.
+  useEffect(() => {
+    if (!more.current || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(
+      ([e]) => e?.isIntersecting && setLimit(limit + BATCH),
+      { rootMargin: "600px" },
+    );
+    io.observe(more.current);
+    return () => io.disconnect();
+  }, [limit, hasMore]);
+
   // After a list change, put focus back on the slip that returned.
   useEffect(() => {
     const f = focusAfter.current;
@@ -99,6 +183,8 @@ export default function SlipsPage() {
     const el = document.querySelector<HTMLElement>(
       `.slip[data-id="${f.id}"] .slip-link`,
     );
+    const n = el ? 0 : need(`slip-${f.id}`);
+    if (n > limit) setLimit(n);
     if (el) {
       focusAfter.current = null;
       el.focus({ preventScroll: true });
@@ -107,7 +193,8 @@ export default function SlipsPage() {
         behavior: reduced() ? "auto" : "smooth",
       });
     }
-  }, [q.data]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reads this render's list; runs only when these change
+  }, [q.data, limit]);
 
   // "/" jumps to the search box unless focus is already in a field.
   useEffect(() => {
@@ -190,18 +277,6 @@ export default function SlipsPage() {
       }
     });
 
-  const bringAllBack = () =>
-    run(async () => {
-      setError("");
-      try {
-        await clearVetoes();
-        await refresh();
-        show("Every slip you passed on is back in the draw.");
-      } catch (e) {
-        setError(errText(e));
-      }
-    });
-
   const simple = (fn: () => Promise<unknown>) =>
     run(async () => {
       setError("");
@@ -215,9 +290,7 @@ export default function SlipsPage() {
 
   if (q.isPending)
     return (
-      <p className="loading" role="status">
-        Opening the slips…
-      </p>
+      <JarLoading>Opening the slips…</JarLoading>
     );
   if (q.isError) {
     return (
@@ -231,12 +304,21 @@ export default function SlipsPage() {
   }
 
   const { groups, archived, total } = q.data;
-  const searching = query.trim() !== "";
-  const { shown, total: matched } = filterGroups(groups, query);
+  const lengths = [...new Set(groups.flatMap((g) => g.items.map((a) => a.duration)))].filter(Boolean);
+  const searching = query.trim() !== "" || narrows(by);
+  const { shown, total: matched } = filtered!;
+  // One limit over the whole list: each group draws what is left of it after the groups above.
+  const drawn = shown.flatMap(({ group, items }, i) => {
+    const room = limit - shown.slice(0, i).reduce((n, g) => n + g.items.length, 0);
+    return room > 0 ? [{ group, items, page: items.slice(0, room) }] : [];
+  });
+  const set = [by.upTo !== null, by.length !== "", by.within !== null, by.mood !== "", by.cheapest].filter(Boolean).length;
   const status = !searching
     ? ""
     : matched === 0
-      ? `Nothing in the jar matches “${query.trim()}”.`
+      ? query.trim()
+        ? `Nothing in the jar matches “${query.trim()}”.`
+        : "Nothing in the jar fits that."
       : matched === 1
         ? "1 slip matches"
         : `${matched} slips match`;
@@ -315,10 +397,20 @@ export default function SlipsPage() {
         {total === 0 ? null : (
           <>
             <nav className="group-index" aria-label="Jump to a group">
+              <ScrollFade className="group-row py-0">
               <ul>
                 {shown.map(({ group, items }) => (
                   <li key={group.key}>
-                    <a href={`#g-${group.key}`} className={`tint-${group.key}`}>
+                    <a
+                      href={`#g-${group.key}`}
+                      className={`tint-${group.key}`}
+                      onClick={(e) => {
+                        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !need(`g-${group.key}`)) return;
+                        e.preventDefault();
+                        window.history.replaceState(window.history.state, "", `#g-${group.key}`);
+                        goTo(`g-${group.key}`);
+                      }}
+                    >
                       <span className="dot" aria-hidden="true"></span>
                       {group.label}{" "}
                       <span className="n">
@@ -330,12 +422,14 @@ export default function SlipsPage() {
                   </li>
                 ))}
               </ul>
+              </ScrollFade>
             </nav>
 
             <div className="slip-search" role="search">
               <label htmlFor="slip-q" className="visually-hidden">
                 Search slips
               </label>
+              <div className="search-row">
               <svg
                 className="search-ico"
                 width="18"
@@ -351,7 +445,7 @@ export default function SlipsPage() {
                 id="slip-q"
                 className="search-input"
                 type="search"
-                placeholder="Search slips, places, tags…"
+                placeholder={window.matchMedia?.("(max-width: 767px)").matches ? "Search slips…" : "Search slips, places, tags…"}
                 autoComplete="off"
                 autoCapitalize="off"
                 spellCheck={false}
@@ -366,6 +460,21 @@ export default function SlipsPage() {
                   }
                 }}
               />
+              <button
+                type="button"
+                className="btn filter-btn"
+                aria-expanded={filtersOpen}
+                aria-controls="slip-filters"
+                onClick={() => setFiltersOpen(!filtersOpen)}
+              >
+                Filter{set > 0 ? ` (${set})` : ""}
+              </button>
+              {set > 0 && (
+                <button type="button" className="filter-clear" onClick={() => setBy(ANY)}>
+                  Clear
+                </button>
+              )}
+              </div>
               <p
                 className="search-status soft"
                 id="search-status"
@@ -373,6 +482,41 @@ export default function SlipsPage() {
               >
                 {status}
               </p>
+            </div>
+            <div id="slip-filters" className={`slip-filters${filtersOpen ? " open" : ""}`} role="group" aria-label="Narrow the slips">
+              <select aria-label="Cost" value={by.upTo ?? ""} onChange={(e) => setBy({ ...by, upTo: e.target.value === "" ? null : Number(e.target.value) })}>
+                <option value="">Any cost</option>
+                <option value="0">Free</option>
+                <option value="500">Up to ₹500</option>
+                <option value="1500">Up to ₹1,500</option>
+                <option value="3000">Up to ₹3,000</option>
+              </select>
+              <select aria-label="Length" value={by.length} onChange={(e) => setBy({ ...by, length: e.target.value })}>
+                <option value="">Any length</option>
+                {lengths.map((l) => (
+                  <option key={l} value={l}>
+                    {l}
+                  </option>
+                ))}
+              </select>
+              <select aria-label="Distance" value={by.within ?? ""} onChange={(e) => setBy({ ...by, within: e.target.value === "" ? null : Number(e.target.value) })}>
+                <option value="">Any distance</option>
+                <option value="5">Within 5 km</option>
+                <option value="15">Within 15 km</option>
+                <option value="40">Within 40 km</option>
+              </select>
+              <select aria-label="Mood" value={by.mood} onChange={(e) => setBy({ ...by, mood: e.target.value })}>
+                <option value="">Any mood</option>
+                {moods(groups).map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+              <select aria-label="Order" value={by.cheapest ? "cheapest" : ""} onChange={(e) => setBy({ ...by, cheapest: e.target.value !== "" })}>
+                <option value="">Jar order</option>
+                <option value="cheapest">Cheapest first</option>
+              </select>
             </div>
 
             {!searching && (
@@ -384,7 +528,7 @@ export default function SlipsPage() {
               </p>
             )}
 
-            {shown.map(({ group, items }) => (
+            {drawn.map(({ group, items, page }) => (
               <section
                 key={group.key}
                 className={`group tint-${group.key}`}
@@ -403,12 +547,13 @@ export default function SlipsPage() {
                   className="stack"
                   role="list"
                   style={{
-                    containIntrinsicSize: `auto ${group.items.length * (group.key === "home" || group.key === "apart" ? 104 : 138) + 32}px`,
+                    containIntrinsicSize: `auto ${page.length * (group.key === "home" || group.key === "apart" ? 104 : 138) + 32}px`,
                   }}
                 >
-                  {items.map((a, i) => (
+                  {page.map((a, i) => (
                     <li
                       key={a.id}
+                      id={`slip-${a.id}`}
                       className={`slip grain${leaving === a.id ? " leaving" : ""}`}
                       style={{ "--i": i } as React.CSSProperties}
                       data-id={a.id}
@@ -444,35 +589,6 @@ export default function SlipsPage() {
                       {a.closed_label && (
                         <p className="slip-closed">{a.closed_label}</p>
                       )}
-                      {a.both_want && (
-                        <p className="slip-both">You both want this</p>
-                      )}
-                      <div
-                        className="slip-want"
-                        role="group"
-                        aria-label={`Your mark on ${a.title}`}
-                      >
-                        {(["want", "fine", "no"] as const).map((lv) => (
-                          <button
-                            key={lv}
-                            type="button"
-                            className="btn-why"
-                            aria-pressed={a.my_want === lv}
-                            disabled={busy}
-                            onClick={() =>
-                              void simple(() =>
-                                wantSlip(a.id, a.my_want === lv ? "" : lv),
-                              )
-                            }
-                          >
-                            {lv === "want"
-                              ? "I want this"
-                              : lv === "fine"
-                                ? "Fine"
-                                : "Not for me"}
-                          </button>
-                        ))}
-                      </div>
                       {(a.url || a.checked) && (
                         <p className="slip-closed">
                           {a.url && (
@@ -490,23 +606,6 @@ export default function SlipsPage() {
                           {a.url && a.checked && " · "}
                           {a.checked}
                         </p>
-                      )}
-                      {a.vetoed_by && (
-                        <div className="slip-veto">
-                          <span>
-                            {a.vetoed_by} passed on this, so it’s out of the
-                            draw.
-                          </span>
-                          <button
-                            type="button"
-                            className="takeout-btn"
-                            disabled={busy}
-                            onClick={() => void simple(() => unvetoSlip(a.id))}
-                          >
-                            Bring it back
-                            <span className="visually-hidden">: {a.title}</span>
-                          </button>
-                        </div>
                       )}
                       {(a.generated || a.pairs.length > 0) && (
                         <p className="slip-extra">
@@ -566,26 +665,19 @@ export default function SlipsPage() {
                 </ul>
               </section>
             ))}
+            {hasMore && (
+              <p className="slips-more">
+                <button ref={more} type="button" className="btn" onClick={() => setLimit(limit + BATCH)}>
+                  Show more
+                </button>
+              </p>
+            )}
           </>
         )}
 
-        {groups.some((g) => g.items.some((a) => a.vetoed_by)) && (
-          <p className="soft">
-            Some slips are out of the draw because someone passed on them.{" "}
-            <button
-              type="button"
-              className="btn"
-              disabled={busy}
-              onClick={() => void bringAllBack()}
-            >
-              Reset: bring them all back
-            </button>
-          </p>
-        )}
-
         {archived.length > 0 && (
-          <details className="drawer" id="drawer">
-            <summary>
+          <section className="drawer" id="drawer" aria-labelledby="drawer-title">
+            <h2 id="drawer-title">
               <svg
                 className="drawer-ico"
                 width="22"
@@ -599,16 +691,7 @@ export default function SlipsPage() {
               </svg>
               <span>The drawer</span>{" "}
               <span className="drawer-n">{archived.length} taken out</span>
-              <svg
-                className="chev"
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <path d="M6.5 9.5 12 15l5.5-5.5" />
-              </svg>
-            </summary>
+            </h2>
             <p className="drawer-note soft">
               Slips set aside. They won’t be drawn until you put them back.
             </p>
@@ -633,7 +716,7 @@ export default function SlipsPage() {
                 />
               ))}
             </ul>
-          </details>
+          </section>
         )}
       </div>
 

@@ -7,28 +7,11 @@ import {
   tidyTitle,
   toPayload,
 } from "./form";
-import { rupees, standing, toPaise } from "./money";
-import { daysLeftInMonth, nudgeFor } from "./nudge";
-import { mapGoTo, navFor, pageKey } from "./paths";
+import { rupees, standing } from "./money";
+import { mapGoTo, pageKey } from "./paths";
 import { quickPick, toLocalInput } from "./plan";
-import { filterGroups, matches } from "./slips";
+import { ANY, filterGroups, matches, moods, type Narrow } from "./slips";
 import { createUndoTimer, RECHECK_MS, UNDO_MS, type Scheduler } from "./undo";
-
-describe("joy toPaise (integer-safe)", () => {
-  test.each([
-    ["1,500", 150000],
-    ["₹1500", 150000],
-    ["1,200.50", 120050],
-    ["12.5", 1250],
-    ["19.99", 1999],
-    ["1.15", 115],
-  ])("%s -> %d", (text, paise) => {
-    expect(toPaise(text)).toBe(paise);
-  });
-  test.each(["12.345", "", "abc", "-5", ".5", "5."])("%j is null", (text) => {
-    expect(toPaise(text)).toBeNull();
-  });
-});
 
 describe("path mapping", () => {
   test("Go.to stays under /joy, and #middle becomes the Middle page", () => {
@@ -52,8 +35,6 @@ describe("path mapping", () => {
     expect(pageKey("/joy/year/2026")).toBe("year");
     expect(pageKey("/joy/year/2026/3")).toBe("month");
     expect(pageKey("/joy/e/abc")).toBe("envelope");
-    expect(navFor("month")).toBe("year");
-    expect(navFor("settings")).toBeNull();
   });
 });
 
@@ -124,39 +105,10 @@ describe("undo timer", () => {
   });
 });
 
-describe("nudge maths", () => {
-  test("nothing under 80%, or without a budget", () => {
-    expect(nudgeFor(2000000, 1500000, 9)).toBeNull();
-    expect(nudgeFor(null, 100, 9)).toBeNull();
-    expect(nudgeFor(0, 100, 9)).toBeNull();
-  });
-  test("85% with 9 days left", () => {
-    const n = nudgeFor(2000000, 1700000, 9);
-    expect(n?.text).toBe(
-      "Dates at 85% with 9 days left: keep the next 2 dates under ₹1,500 each",
-    );
-  });
-  test("one date near the end, and over budget", () => {
-    expect(nudgeFor(2000000, 1700000, 4)?.text).toBe(
-      "Dates at 85% with 4 days left: keep the next date under ₹3,000",
-    );
-    expect(nudgeFor(2000000, 2200000, 1)?.text).toContain("1 day left");
-    expect(nudgeFor(2000000, 2200000, 5)?.perDatePaise).toBe(0);
-  });
-  test("days left counts today", () => {
-    expect(daysLeftInMonth(new Date(2026, 10, 30))).toBe(1);
-    expect(daysLeftInMonth(new Date(2026, 10, 1))).toBe(30);
-  });
-});
-
 describe("money", () => {
-  test("formatting and parsing", () => {
+  test("formatting", () => {
     expect(rupees(150000)).toBe("₹1,500");
     expect(rupees(-1250000)).toBe("₹12,500");
-    expect(toPaise("1,500")).toBe(150000);
-    expect(toPaise("₹20.5")).toBe(2050);
-    expect(toPaise("abc")).toBeNull();
-    expect(toPaise("")).toBeNull();
   });
   test("settle-up wording", () => {
     expect(standing(250000).text).toBe("Partner owes you ₹2,500");
@@ -302,6 +254,15 @@ describe("slip search", () => {
     expect(filterGroups(groups, "").shown.length).toBe(2);
     expect(filterGroups(groups, "zzz").shown.length).toBe(0);
     expect(filterGroups(groups, "cafe").total).toBe(1);
+  });
+  test("near and mood: home plans go nowhere, an unknown distance is never near", () => {
+    const slip = (title: string, setting_key: string, km: number | null, tags: string[]) => ({ title, place: "", tags, setting: "", notes: "", cost: "Free", duration: "Evening", setting_key, km }) as never;
+    const groups = [{ key: "all", label: "All", items: [slip("Film", "home", null, ["cozy"]), slip("Pier", "local", 4, ["chill", "cozy"]), slip("Fort", "day_trip", 60, ["chill"]), slip("Somewhere", "local", null, ["cozy"])] }];
+    const found = (by: Partial<Narrow>) => filterGroups(groups, "", { ...ANY, ...by }).shown.flatMap((g) => g.items.map((i) => i.title));
+    expect(found({ within: 5 })).toEqual(["Film", "Pier"]);
+    expect(found({ mood: "chill" })).toEqual(["Pier", "Fort"]);
+    expect(found({ within: 5, mood: "cozy", upTo: 0 })).toEqual(["Film", "Pier"]);
+    expect(moods(groups)).toEqual(["cozy", "chill"]);
   });
 });
 

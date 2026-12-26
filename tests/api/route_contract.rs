@@ -1,10 +1,11 @@
-//! Every `/api/...` path the web app (`web/src`) and the MCP connector (`mcp/src`) spell out must
-//! reach a route on the server, so a renamed or removed route fails here instead of in a page.
+//! Every `/api/...` path the web app (`web/src`) and the Claude connector (`mcp/src`)
+//! spell out must reach a route on the server, so a renamed or removed route fails here instead of
+//! in a page or a tool (ported from the old app's test).
 //!
 //! Each path is sent as `OPTIONS`, so no handler runs: a known path answers 405 (or 401 before
 //! that); an unknown one answers `api_not_found`'s 404 (or, under a nested area, the page).
 
-use crate::common::TestApp;
+use crate::common::{Res, app};
 use axum::http::Method;
 use std::path::{Path, PathBuf};
 
@@ -108,25 +109,29 @@ async fn every_api_path_the_clients_call_reaches_a_server_route() {
     }
     paths.sort();
     paths.dedup_by(|a, b| a.0 == b.0);
-    assert!(paths.len() > 50, "found only {} client paths; is the scan still reading the sources?", paths.len());
-    for built in ["/api/dates/jar", "/api/couple-goals/1/budget"] {
+    assert!(paths.len() > 40, "found only {} client paths; is the scan still reading the sources?", paths.len());
+    for built in ["/api/dates/kept", "/api/common/login"] {
         assert!(paths.iter().any(|(p, _)| p == built), "{built} should come from a path base; is the scan still expanding them?");
     }
+    // The connector is scanned too: its write tools and a templated read.
+    for from_mcp in ["/api/dates/groups/confirm", "/api/dates/slips/1/dress", "/api/dates/year/1/1", "/api/card/get_all_cards"] {
+        assert!(paths.iter().any(|(p, f)| p == from_mcp && f.starts_with("mcp/")), "{from_mcp} should be found in mcp/src");
+    }
 
-    let app = TestApp::new().await;
+    let app = app().await;
     // No handler runs for OPTIONS, so a 404 (or the page) can only mean no route matched.
-    let no_route = |res: &crate::common::Res| {
+    let no_route = |res: &Res| {
         res.status == axum::http::StatusCode::NOT_FOUND
             || res.headers.get("content-type").is_some_and(|c| c.to_str().unwrap_or("").starts_with("text/html"))
     };
     // The check itself: made-up paths must be caught, or nothing below means anything.
-    for bogus in ["/api/no-such-area/list", "/api/dates/no-such-route", "/api/plan/commitment/nope"] {
-        let res = app.call(Method::OPTIONS, bogus, None, None).await;
+    for bogus in ["/api/no-such-area/list", "/api/dates/no-such-route", "/api/dates/slips/1/want"] {
+        let res = app.call(Method::OPTIONS, bogus, &[], None).await;
         assert!(no_route(&res), "{bogus} answered {} instead of no route", res.status);
     }
     let mut missing = Vec::new();
     for (path, file) in &paths {
-        if no_route(&app.call(Method::OPTIONS, path, None, None).await) {
+        if no_route(&app.call(Method::OPTIONS, path, &[], None).await) {
             missing.push(format!("{path}  ({file})"));
         }
     }
@@ -145,4 +150,16 @@ if (!path.startsWith("/api/")) throw 1;
     let mut got = api_paths(src);
     got.sort();
     assert_eq!(got, ["/api/a/list", "/api/b/1/x", "/api/c/1", "/api/d", "/api/dates/jar", "/api/e", "/api/goals/1/budget"]);
+}
+
+/// Routes whose page is still to come (Stage 4's Me pages, Task 9) are held to the same contract
+/// now: each answers as a route, never as "no route".
+#[tokio::test]
+async fn routes_ahead_of_their_pages_reach_the_server() {
+    let app = app().await;
+    for path in ["/api/week", "/api/week/tick", "/api/week/food", "/api/week/targets"] {
+        let res = app.call(Method::OPTIONS, path, &[], None).await;
+        let no_route = res.status == axum::http::StatusCode::NOT_FOUND || res.headers.get("content-type").is_some_and(|c| c.to_str().unwrap_or("").starts_with("text/html"));
+        assert!(!no_route, "{path} has no server route ({})", res.status);
+    }
 }

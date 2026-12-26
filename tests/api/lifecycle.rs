@@ -1,457 +1,342 @@
-//! Account lifecycle: token revocation, password change, sign out everywhere, self-service
-//! deletion (rows and photo folder), export completeness and the last-admin guard.
+//! `GET /api/export`: everything a person owns leaves in one JSON file, secrets never do, a surprise
+//! still sealed for them stays out, and every table in the schema is either exported or on the
+//! deny list below with a reason.
 
-use crate::common;
-use std::sync::{
-    Arc,
-    atomic::Ordering,
-};
+use axum::http::{Method, StatusCode};
+use serde_json::json;
 
-use axum::{
-    Router,
-    body::{Body, to_bytes},
-    http::{Method, Request, StatusCode},
-};
-use joy::{app::build_router, models::AppState};
-use rusty_paseto::prelude::{Key, PasetoSymmetricKey};
-use serde_json::{Value, json};
-use sqlx::SqlitePool;
-use tower::ServiceExt;
+use crate::common::{Res, Session, TestApp, app};
 
-use crate::common::COUNTER;
-const PW: &str = "correct horse";
-
-struct T {
-    app: Router,
-    db: SqlitePool,
+async fn get_as(t: &TestApp, path: &str, s: &Session) -> Res {
+    t.call(Method::GET, path, &[("authorization", &s.bearer())], None).await
 }
 
-struct Res {
-    status: StatusCode,
-    json: Value,
-    text: String,
+/// Two people who started and joined Dates: (planner in slot 0, partner in slot 1, couple id).
+async fn couple(t: &TestApp, a: &str, b: &str) -> (Session, Session, String) {
+    let (a, b) = (t.sign_up(a).await, t.sign_up(b).await);
+    let post = |s: &Session, path: &'static str, body: serde_json::Value| {
+        let auth = s.bearer();
+        async move { t.call(Method::POST, path, &[("authorization", &auth)], Some(body)).await }
+    };
+    assert!(post(&a, "/api/couple/create", json!({})).await.status.is_success());
+    let code = post(&a, "/api/couple/invite", json!({})).await.json["code"].as_str().unwrap().to_string();
+    let joined = post(&b, "/api/couple/join", json!({"code": code})).await;
+    assert!(joined.status.is_success(), "{}", joined.text);
+    let id: String = sqlx::query_scalar("SELECT couple_id FROM couples WHERE user_0 = ?").bind(&a.user_id).fetch_one(&t.db).await.unwrap();
+    (a, b, id)
 }
 
-async fn setup() -> T {
-    common::init_env();
-    let db = common::db().await;
-    let key = PasetoSymmetricKey::from(Key::from(&[7u8; 32]));
-    let app = build_router(AppState { db: db.clone(), paseto_key: Arc::new(key) });
-    T { app, db }
-}
+const AT: &str = "2026-11-01T10:00:00Z";
 
-impl T {
-    async fn call(&self, method: Method, path: &str, token: Option<&str>, body: Option<Value>, ip: &str) -> Res {
-        let mut req = Request::builder().method(method).uri(path).header("fly-client-ip", ip);
-        if let Some(t) = token {
-            req = req.header("authorization", format!("Bearer {t}"));
-        }
-        let req = match body {
-            // The admin delete takes the bare username as its body; everything else is JSON.
-            Some(Value::String(raw)) => req.body(Body::from(raw)),
-            Some(b) => req.header("content-type", "application/json").body(Body::from(b.to_string())),
-            None => req.body(Body::empty()),
-        }
-        .unwrap();
-        let res = self.app.clone().oneshot(req).await.unwrap();
-        let status = res.status();
-        let bytes = to_bytes(res.into_body(), usize::MAX).await.unwrap();
-        let text = String::from_utf8_lossy(&bytes).into_owned();
-        Res { status, json: serde_json::from_str(&text).unwrap_or(Value::Null), text }
+/// Private rows for `id` in every ledger table, secrets included.
+async fn seed_ledger(t: &TestApp, id: &str) {
+    for sql in [
+        format!("INSERT INTO accounts (account_id, user_id, name, kind) VALUES ('acc-{id}', '{id}', 'Salary', 'bank')"),
+        format!("INSERT INTO balance_figures (account_id, at, paise, source, created_at) VALUES ('acc-{id}', '2026-11-01T09:00:00Z', 100, 'typed', '2026-11-01T09:00:05Z')"),
+        format!("INSERT INTO balance_moves (move_id, account_id, at, amount_paise) VALUES ('mv-{id}', 'acc-{id}', '2026-11-01T10:00:00Z', -500)"),
+        format!("INSERT INTO balance_snapshots (snapshot_id, user_id, account_id, as_of, balance_paise, source) VALUES ('snap-{id}', '{id}', 'acc-{id}', '2026-11-01', 100, 'typed')"),
+        format!("INSERT INTO cards (card_id, user_id, card_name, card_bank, card_primary_color, card_secondary_color) VALUES ('card-{id}', '{id}', 'Everyday', 'ACME', 1, 2)"),
+        format!("INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, merchant, source, raw_text, dedupe_key) VALUES ('t-{id}', '{id}', '2026-11-01', 'debit', 25000, 'ASHA STORES', 'sms', 'Rs 250 spent at ASHA STORES', 'k-{id}')"),
+        format!("INSERT INTO merchant_rules (user_id, pattern, category) VALUES ('{id}', 'asha', 'groceries')"),
+        format!("INSERT INTO unrecognized_alerts (alert_id, user_id, text) VALUES ('ua-{id}', '{id}', 'odd text')"),
+        format!("INSERT INTO statement_imports (import_id, user_id, rows) VALUES ('imp-{id}', '{id}', 3)"),
+        format!("INSERT INTO statement_profiles (user_id, signature, mapping_json) VALUES ('{id}', 'sig', '{{}}')"),
+        format!("INSERT INTO ingest_keys (user_id, key_hash) VALUES ('{id}', 'hash-secret-{id}')"),
+        format!("INSERT INTO api_tokens (id, user_id, name, token_hash, scopes) VALUES ('tok-{id}', '{id}', 'mcp', 'token-hash-secret-{id}', 'dates:read')"),
+        format!("INSERT INTO audit_log (token_id, user_id, method, route, status) VALUES ('tok-{id}', '{id}', 'GET', '/api/dates/jar', 200)"),
+        // Money (Stage 2): every created_at is bound, as the app does.
+        format!("INSERT INTO income_sources (income_id, user_id, label, amount_paise, day_of_month, account_id, created_at) VALUES ('inc-{id}', '{id}', 'Pay', 100, 1, 'acc-{id}', '{AT}')"),
+        format!("INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_month, account_id, created_at) VALUES ('com-{id}', '{id}', 'Rent', 100, 1, 'acc-{id}', '{AT}')"),
+        // S6-R1: a card EMI in the payments list, paused for a month.
+        format!("INSERT INTO commitments (commitment_id, user_id, label, amount_paise, day_of_month, bucket, card_id, paused_until, created_at) VALUES ('com-emi-{id}', '{id}', 'Phone EMI', 100, 1, 'savings', 'card-{id}', '2027-01', '{AT}')"),
+        format!("INSERT INTO goals (goal_id, user_id, name, target_paise, created_at) VALUES ('g-{id}', '{id}', 'Backup', 1000, '{AT}')"),
+        format!("INSERT INTO goal_contributions (goal_id, amount_paise, on_day, created_at) VALUES ('g-{id}', 100, '2026-11-01', '{AT}')"),
+        format!("INSERT INTO goal_skips (goal_id, period_key, created_at) VALUES ('g-{id}', '2026-11-01', '{AT}')"),
+        format!("INSERT INTO bill_set_asides (set_aside_id, user_id, commitment_id, due_on, amount_paise, created_at) VALUES ('bsa-{id}', '{id}', 'com-{id}', '2027-01-01', 100, '{AT}')"),
+        format!("INSERT INTO moves (move_id, user_id, kind, move_key, amount_paise, mode, created_at) VALUES ('m-{id}', '{id}', 'allocation', '2026-11-01', 100, 'moved', '{AT}')"),
+        format!("INSERT INTO auto_postings (user_id, source_kind, source_id, account_id, occurs_on, label, amount_paise, created_at) VALUES ('{id}', 'income', 'inc-{id}', 'acc-{id}', '2026-11-01', 'Pay', 100, '{AT}')"),
+        format!("INSERT INTO card_snapshots (snapshot_id, card_id, total_due_paise, outstanding_paise, created_at) VALUES ('cs-{id}', 'card-{id}', 100, 100, '{AT}')"),
+        format!("INSERT INTO card_art (card_id, file, name, width, height, moment, turn, created_at) VALUES ('card-{id}', 'c{id}', 'A card', 1, 1, 1, 1, '{AT}')"),
+        format!("INSERT INTO card_payments (txn_id, user_id, card_id, created_at) VALUES ('t-{id}', '{id}', 'card-{id}', '{AT}')"),
+        format!("INSERT INTO card_emis (emi_id, card_id, label, monthly_paise, remaining_principal_paise, months_left, created_at) VALUES ('emi-{id}', 'card-{id}', 'Phone', 100, 600, 6, '{AT}')"),
+        format!("INSERT INTO pending_charges (charge_id, card_id, label, amount_paise, created_at) VALUES ('pc-{id}', 'card-{id}', 'Hold', 100, '{AT}')"),
+        format!("INSERT INTO user_settings (user_id, holder_names) VALUES ('{id}', 'A KUMAR')"),
+        format!("INSERT INTO reminder_feeds (user_id, token, created_at) VALUES ('{id}', 'feed-secret-{id}', '{AT}')"),
+        format!("INSERT INTO reserve_answers (answer_id, user_id, txn_id, kind, amount_paise, goal_id, position, created_at) VALUES ('ra-{id}', '{id}', 't-{id}', 'want', 25000, 'g-{id}', 0, '{AT}')"),
+        format!("INSERT INTO reserve_before_answers (answer_id, user_id, account_id, batch_id, window_start, kind, amount_paise, position, created_at) VALUES ('rb-{id}', '{id}', 'acc-{id}', 'b-{id}', '2026-10-27', 'invested', 100, 0, '{AT}')"),
+        format!("INSERT INTO balance_checks (check_id, account_id, txn_id, at, expected_paise, bank_paise, created_at) VALUES ('bc-{id}', 'acc-{id}', 't-{id}', '{AT}', 100, 200, '{AT}')"),
+        // Stage 3: money taken back out of an envelope, and the move that brought it back.
+        format!("INSERT INTO take_backs (take_back_id, user_id, goal_id, reason, amount_paise, contribution_id, to_spending, on_day, move_id, created_at) VALUES ('tb-{id}', '{id}', 'g-{id}', 'take_back', 100, NULL, 1, '2026-11-01', 'm-{id}', '{AT}')"),
+        // S6-R1: an envelope bought on a card, held as the card's money.
+        format!("INSERT INTO take_backs (take_back_id, user_id, goal_id, reason, amount_paise, to_spending, on_day, card_id, created_at) VALUES ('tb-card-{id}', '{id}', 'g-{id}', 'bought', 100, 0, '2026-11-02', 'card-{id}', '{AT}')"),
+        // Money-first cutover: a Dates payment the person said was not one date (D7).
+        format!("INSERT INTO date_group_skips (user_id, txn_id, created_at) VALUES ('{id}', 't-{id}', '{AT}')"),
+    ] {
+        t.exec(&sql).await;
     }
-
-    async fn get(&self, path: &str, token: &str) -> Res {
-        self.call(Method::GET, path, Some(token), None, "10.77.0.1").await
-    }
-
-    async fn post(&self, path: &str, token: &str, body: Value) -> Res {
-        self.call(Method::POST, path, Some(token), Some(body), "10.77.0.1").await
-    }
-
-    /// A registered user: (name, id, token).
-    async fn user(&self, label: &str) -> (String, String, String) {
-        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
-        let (name, ip) = (format!("{label}{n}"), format!("10.66.{}.{}", n / 250, n % 250));
-        let creds = json!({"user_name": name, "user_password": PW, "signup_code": "test-signup-code"});
-        let r = self.call(Method::POST, "/api/common/register", None, Some(creds), &ip).await;
-        assert_eq!(r.status, StatusCode::OK, "{}", r.text);
-        let token = self.login(&name, PW).await;
-        let id = self.text(&format!("SELECT user_id FROM users WHERE user_name = '{name}'")).await;
-        (name, id, token)
-    }
-
-    async fn login(&self, name: &str, pw: &str) -> String {
-        let r = self.login_raw(name, pw).await;
-        assert_eq!(r.status, StatusCode::OK, "{}", r.text);
-        r.json["access_token"].as_str().unwrap().to_string()
-    }
-
-    async fn login_raw(&self, name: &str, pw: &str) -> Res {
-        self.call(Method::POST, "/api/common/login", None, Some(json!({"user_name": name, "user_password": pw})), "10.55.0.9").await
-    }
-
-    async fn make_admin(&self, id: &str) {
-        self.exec(&format!("UPDATE users SET user_role = 'admin' WHERE user_id = '{id}'")).await;
-    }
-
-    async fn exec(&self, sql: &str) {
-        sqlx::query(sqlx::AssertSqlSafe(sql)).execute(&self.db).await.unwrap();
-    }
-
-    async fn scalar(&self, sql: &str) -> i64 {
-        sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).fetch_one(&self.db).await.unwrap()
-    }
-
-    async fn text(&self, sql: &str) -> String {
-        sqlx::query_scalar(sqlx::AssertSqlSafe(sql)).fetch_one(&self.db).await.unwrap()
-    }
-
-    /// Two users who are a couple: (a, b, couple id).
-    async fn couple(&self) -> ((String, String, String), (String, String, String), String) {
-        let (a, b) = (self.user("rohit").await, self.user("neha").await);
-        assert!(self.post("/api/couple/create", &a.2, json!({})).await.status.is_success());
-        let code = self.post("/api/couple/invite", &a.2, json!({})).await.json["code"].as_str().unwrap().to_string();
-        let joined = self.post("/api/couple/join", &b.2, json!({"code": code})).await;
-        assert!(joined.status.is_success(), "{}", joined.text);
-        let id = self.text(&format!("SELECT couple_id FROM couples WHERE user_0 = '{}'", a.1)).await;
-        (a, b, id)
-    }
-
-    /// Private rows for a user in tables that hang off `user_id`, directly and through cards.
-    async fn seed(&self, id: &str) {
-        let sql = [
-            format!("INSERT INTO accounts (account_id, user_id, name, kind) VALUES ('acc-{id}', '{id}', 'Salary', 'bank')"),
-            format!("INSERT INTO cards (card_id, user_id, card_name, card_bank, card_primary_color, card_secondary_color) VALUES ('card-{id}', '{id}', 'Everyday', 'ACME', 1, 2)"),
-            format!("INSERT INTO card_events (transaction_id, card_id, total_due_input_paise) VALUES ('ev-{id}', 'card-{id}', 120000)"),
-            format!("INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, merchant, source, raw_text, dedupe_key) VALUES ('t-{id}', '{id}', '2026-11-01', 'debit', 25000, 'ASHA STORES', 'sms', 'Rs 250 spent at ASHA STORES', 'k-{id}')"),
-            format!("INSERT INTO merchant_rules (user_id, pattern, category) VALUES ('{id}', 'asha', 'groceries')"),
-            format!("INSERT INTO ingest_keys (user_id, key_hash) VALUES ('{id}', 'hash-secret-{id}')"),
-            format!("INSERT INTO reminder_feeds (user_id, token) VALUES ('{id}', 'feed-secret-{id}')"),
-            format!("INSERT INTO life_profiles (user_id, profile_json) VALUES ('{id}', '{{\"wedding\":true}}')"),
-        ];
-        for s in sql {
-            self.exec(&s).await;
-        }
-    }
-
-    /// Every table that has a `user_id` column, with how many rows that user still has in it.
-    async fn leftovers(&self, id: &str) -> Vec<(String, i64)> {
-        let tables: Vec<String> = sqlx::query_scalar(
-            "SELECT m.name FROM sqlite_master m JOIN pragma_table_info(m.name) p ON p.name = 'user_id' WHERE m.type = 'table'",
-        )
-        .fetch_all(&self.db)
-        .await
-        .unwrap();
-        assert!(tables.len() > 15, "expected many user tables, got {tables:?}");
-        let mut left = vec![];
-        for t in tables {
-            let n: i64 =
-                sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM {t} WHERE user_id = ?"))).bind(id).fetch_one(&self.db).await.unwrap();
-            if n > 0 {
-                left.push((t, n));
-            }
-        }
-        left
-    }
-}
-
-fn photo_dir(couple: &str) -> std::path::PathBuf {
-    joy::joy::photos::photos_root().join(couple)
 }
 
 #[tokio::test]
-async fn old_token_is_rejected_after_a_password_change() {
-    let t = setup().await;
-    let (name, _, old) = t.user("alice").await;
-    assert_eq!(t.get("/api/account/list", &old).await.status, StatusCode::OK);
-
-    // A wrong current password changes nothing and keeps the session (403, not the 401 that signs the web app out).
-    let r = t.post("/api/common/password", &old, json!({"current_password": "nope nope nope", "new_password": "a brand new one"})).await;
-    assert_eq!(r.status, StatusCode::FORBIDDEN);
-    assert_eq!(t.get("/api/account/list", &old).await.status, StatusCode::OK);
-    // The new password is held to the sign-up rules.
-    let r = t.post("/api/common/password", &old, json!({"current_password": PW, "new_password": "short"})).await;
-    assert_eq!(r.status, StatusCode::BAD_REQUEST);
-
-    let r = t.post("/api/common/password", &old, json!({"current_password": PW, "new_password": "a brand new one"})).await;
-    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
-    let fresh = r.json["access_token"].as_str().unwrap().to_string();
-    assert!(r.json["expires_at"].as_i64().unwrap() > 0);
-
-    let gone = t.get("/api/account/list", &old).await;
-    assert_eq!(gone.status, StatusCode::UNAUTHORIZED);
-    assert_eq!(gone.json["message"], "Please sign in again.");
-    assert_eq!(gone.json["code"], "unauthorized");
-    assert_eq!(t.get("/api/account/list", &fresh).await.status, StatusCode::OK);
-    assert_eq!(t.login_raw(&name, PW).await.status, StatusCode::UNAUTHORIZED);
-    let again = t.login(&name, "a brand new one").await;
-    assert_eq!(t.get("/api/account/list", &again).await.status, StatusCode::OK);
-    // The fresh token and the new login share a version, so both live.
-    assert_eq!(t.get("/api/account/list", &fresh).await.status, StatusCode::OK);
+async fn export_needs_a_session() {
+    let t = app().await;
+    assert_eq!(t.get("/api/export").await.status, StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]
-async fn logout_everywhere_ends_every_session() {
-    let t = setup().await;
-    let (name, _, one) = t.user("bob").await;
-    let two = t.login(&name, PW).await;
-    assert_eq!(t.get("/api/account/list", &two).await.status, StatusCode::OK);
-
-    let r = t.post("/api/common/logout-everywhere", &one, json!({})).await;
-    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
-    assert_eq!(t.get("/api/account/list", &one).await.status, StatusCode::UNAUTHORIZED);
-    assert_eq!(t.get("/api/account/list", &two).await.status, StatusCode::UNAUTHORIZED);
-    let three = t.login(&name, PW).await;
-    assert_eq!(t.get("/api/account/list", &three).await.status, StatusCode::OK);
-}
-
-#[tokio::test]
-async fn a_token_without_a_version_or_for_a_deleted_user_is_refused() {
-    let t = setup().await;
-    let (_, id, token) = t.user("cass").await;
-    t.exec(&format!("DELETE FROM users WHERE user_id = '{id}'")).await;
-    assert_eq!(t.get("/api/account/list", &token).await.status, StatusCode::UNAUTHORIZED);
-}
-
-#[tokio::test]
-async fn delete_account_needs_the_word_and_the_password() {
-    let t = setup().await;
-    let (name, _, token) = t.user("dina").await;
-    let r = t.post("/api/common/delete-account", &token, json!({"password": PW, "confirm": "yes"})).await;
-    assert_eq!(r.status, StatusCode::BAD_REQUEST);
-    let r = t.post("/api/common/delete-account", &token, json!({"password": "wrong wrong", "confirm": "delete"})).await;
-    assert_eq!(r.status, StatusCode::FORBIDDEN);
-    assert_eq!(t.get("/api/account/list", &token).await.status, StatusCode::OK);
-
-    let r = t.post("/api/common/delete-account", &token, json!({"password": PW, "confirm": "delete"})).await;
-    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
-    assert_eq!(t.get("/api/account/list", &token).await.status, StatusCode::UNAUTHORIZED);
-    assert_eq!(t.login_raw(&name, PW).await.status, StatusCode::UNAUTHORIZED);
-}
-
-#[tokio::test]
-async fn delete_account_removes_their_rows_and_the_couple_folder_when_it_empties() {
-    let t = setup().await;
-    let (a, b, couple) = t.couple().await;
-    t.seed(&a.1).await;
-    t.seed(&b.1).await;
-    // A date with a photo on disk, a memory and a task.
-    t.exec(&format!("INSERT INTO joy_history (id, couple_id, activity_id, outcome) SELECT 9001, '{couple}', id, 'did_it' FROM joy_activities WHERE couple_id = '{couple}' LIMIT 1")).await;
-    t.exec("INSERT INTO joy_memories (history_id, who, line) VALUES (9001, 0, 'the rain')").await;
-    let dir = photo_dir(&couple);
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("9001.jpg"), b"not really a jpeg").unwrap();
-
-    // The first to go leaves the other everything shared; only their own rows disappear.
-    let r = t.post("/api/common/delete-account", &a.2, json!({"password": PW, "confirm": "delete"})).await;
-    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
-    assert!(t.leftovers(&a.1).await.is_empty(), "{:?}", t.leftovers(&a.1).await);
-    assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM card_events WHERE card_id = 'card-{}'", a.1)).await, 0);
-    assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM users WHERE user_id = '{}'", a.1)).await, 0);
-    assert!(!t.leftovers(&b.1).await.is_empty(), "the partner's own data is untouched");
-    assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM couples WHERE couple_id = '{couple}' AND user_0 IS NULL AND user_1 = '{}'", b.1)).await, 1);
-    assert!(dir.join("9001.jpg").exists(), "the partner keeps the shared photos");
-
-    // The last one out takes Dates and its photos with them.
-    let r = t.post("/api/common/delete-account", &b.2, json!({"password": PW, "confirm": "delete"})).await;
-    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
-    assert!(t.leftovers(&b.1).await.is_empty());
-    assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM couples WHERE couple_id = '{couple}'")).await, 0);
-    for table in ["joy_activities", "joy_history", "joy_settings", "couple_invites"] {
-        assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM {table} WHERE couple_id = '{couple}'")).await, 0, "{table}");
-    }
-    assert_eq!(t.scalar("SELECT COUNT(*) FROM joy_memories").await, 0);
-    assert!(!dir.exists(), "the couple's photo folder is gone");
-}
-
-#[tokio::test]
-async fn leaving_as_the_last_member_removes_the_photo_folder() {
-    let t = setup().await;
-    let (_, _, token) = t.user("erin").await;
-    assert!(t.post("/api/couple/create", &token, json!({})).await.status.is_success());
-    let couple = t.text("SELECT couple_id FROM couples ORDER BY rowid DESC LIMIT 1").await;
-    let dir = photo_dir(&couple);
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("1.jpg"), b"x").unwrap();
-    assert!(t.post("/api/couple/leave", &token, json!({})).await.status.is_success());
-    assert!(!dir.exists());
-}
-
-#[tokio::test]
-async fn export_has_the_new_tables_and_no_secrets() {
-    let t = setup().await;
-    let (a, _b, couple) = t.couple().await;
-    t.seed(&a.1).await;
-    t.exec(&format!("INSERT INTO joy_history (id, couple_id, activity_id, outcome, share_token) SELECT 9002, '{couple}', id, 'did_it', 'envelope-secret-token' FROM joy_activities WHERE couple_id = '{couple}' LIMIT 1")).await;
+async fn export_has_every_kept_table_and_no_secrets() {
+    let t = app().await;
+    let (a, b, couple) = couple(&t, "exporta", "exportb").await;
+    seed_ledger(&t, &a.user_id).await;
+    seed_ledger(&t, &b.user_id).await;
+    t.exec(&format!("INSERT INTO joy_activities (id, couple_id, title, setting, duration) VALUES (9001, '{couple}', 'Kite flying', 'outdoor', 'short')")).await;
+    t.exec(&format!("INSERT INTO joy_history (id, couple_id, activity_id, outcome, share_token) VALUES (9002, '{couple}', 9001, 'did_it', 'envelope-secret-token')")).await;
     t.exec("INSERT INTO joy_memories (history_id, who, line) VALUES (9002, 0, 'the rain')").await;
+    t.exec(&format!("INSERT INTO joy_checkins (couple_id, who, day, energy) VALUES ('{couple}', 0, '2026-12-01', 'low')")).await;
+    // The partner's private answer for the same day, with a vibe nobody else has.
+    t.exec(&format!("INSERT INTO joy_checkins (couple_id, who, day, energy, budget, vibe) VALUES ('{couple}', 1, '2026-12-01', 'high', 4242424, 'partner-only-vibe')")).await;
+    t.exec(&format!("INSERT INTO joy_settlements (couple_id, payer, amount_paise, on_day) VALUES ('{couple}', 1, 500, '2026-12-01')")).await;
 
-    let r = t.get("/api/export", &a.2).await;
+    let r = get_as(&t, "/api/export", &a).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert!(r.headers["content-disposition"].to_str().unwrap().starts_with("attachment; filename=\"joy-"));
     let data = &r.json["data"];
     for k in [
-        "card_events", "card_running_state", "pending_charges", "auto_postings",
-        "dismissed_recurring", "statement_imports", "statement_profiles", "tax_entries", "life_profiles", "transactions",
-        "followups", "person_facts", "rewards", "reward_claims", "reward_settings", "reward_months", "activity_log", "analyses",
+        "accounts", "balance_snapshots", "balance_history", "balance_figures", "balance_moves", "cards", "statement_imports", "statement_profiles", "transactions",
+        "merchant_rules", "unrecognized_alerts", "audit_log", "income_sources", "commitments", "goals", "goal_contributions", "goal_skips",
+        "bill_set_asides", "moves", "auto_postings", "card_snapshots", "card_art", "card_payments", "card_emis", "pending_charges", "user_settings", "reminder_feeds",
+        "reserve_answers", "reserve_before_answers", "balance_checks", "take_backs", "date_group_skips",
     ] {
-        assert!(data[k].is_array(), "missing {k}");
+        assert!(!data[k].as_array().unwrap_or_else(|| panic!("missing {k}")).is_empty(), "{k} is empty");
     }
-    assert_eq!(data["card_events"].as_array().unwrap().len(), 1);
-    assert_eq!(data["life_profiles"][0]["profile_json"], "{\"wedding\":true}");
+    // Only their own money: the partner's account never comes along.
+    assert_eq!(data["accounts"][0]["account_id"], format!("acc-{}", a.user_id));
+    assert!(!r.text.contains(&format!("acc-{}", b.user_id)));
     assert_eq!(data["transactions"][0]["raw_text"], "Rs 250 spent at ASHA STORES");
-    for k in ["memories", "tasks", "date_photos", "checkins", "month_budget", "settings", "vetoes", "pairs"] {
+    // The person's own note is a column of the row (money-first cutover, D1); blank until a statement fills it.
+    assert!(data["transactions"][0].get("note").is_some_and(|n| n.is_null()), "transactions.note is exported");
+    // What a wallet's texts call it and its default category are columns of the account (section 2).
+    for c in ["text_names", "default_category"] {
+        assert!(data["accounts"][0].get(c).is_some(), "accounts.{c} is exported");
+    }
+    // Who pays a payment and its pause are columns of the payment (S6-R1).
+    let emi = data["commitments"].as_array().unwrap().iter().find(|c| c["commitment_id"] == format!("com-emi-{}", a.user_id)).expect("the card EMI");
+    assert_eq!((emi["card_id"].as_str(), emi["paused_until"].as_str()), (Some(format!("card-{}", a.user_id).as_str()), Some("2027-01")));
+    let held = data["take_backs"].as_array().unwrap().iter().find(|t| t["take_back_id"] == format!("tb-card-{}", a.user_id)).expect("the card purchase");
+    assert_eq!(held["card_id"].as_str(), Some(format!("card-{}", a.user_id).as_str()), "take_backs.card_id is exported");
+    assert_eq!(data["date_group_skips"][0]["txn_id"], format!("t-{}", a.user_id));
+    for k in [
+        "slips", "dates", "memories", "tasks", "date_photos", "date_payments", "checkins", "month_budget", "settings", "pairs",
+        "other_spending", "regulars", "nights", "peeks", "draws", "settlements",
+    ] {
         assert!(data["dates"][k].is_array(), "missing dates.{k}");
     }
     assert_eq!(data["dates"]["memories"][0]["line"], "the rain");
-    assert!(!data["dates"]["settings"].as_array().unwrap().is_empty());
+    // Only your own check-in: "meet in the middle" never reveals the partner's answers.
+    assert_eq!(data["dates"]["checkins"].as_array().unwrap().len(), 1);
+    assert_eq!(data["dates"]["checkins"][0]["who"], 0);
+    assert_eq!(data["dates"]["checkins"][0]["energy"], "low");
+    assert!(!r.text.contains("partner-only-vibe") && !r.text.contains("4242424"), "a's export shows b's check-in");
+    let theirs = get_as(&t, "/api/export", &b).await;
+    assert_eq!(theirs.json["data"]["dates"]["checkins"].as_array().unwrap().len(), 1);
+    assert_eq!(theirs.json["data"]["dates"]["checkins"][0]["vibe"], "partner-only-vibe");
+    assert_eq!(data["dates"]["settlements"][0]["amount_paise"], 500);
+    assert!(data["dates"]["slips"].as_array().unwrap().iter().any(|s| s["title"] == "Kite flying"));
 
-    for secret in ["envelope-secret-token", "hash-secret-", "feed-secret-", "$argon2", "user_password", "share_token", "key_hash"] {
+    // The feed link is a secret; the row (when it was made) is not.
+    assert_eq!(data["reminder_feeds"][0]["created_at"], AT);
+    assert!(data["reminder_feeds"][0].get("token").is_none());
+    for id in ["inc", "com", "g", "bsa", "m", "cs", "emi", "pc", "ra", "rb", "bc", "tb", "t"] {
+        assert!(!r.text.contains(&format!("\"{id}-{}\"", b.user_id)), "{id}: the partner's money never comes along");
+    }
+    assert_eq!(data["user_settings"].as_array().unwrap().len(), 1);
+    for secret in ["envelope-secret-token", "feed-secret-", "hash-secret-", "token-hash-secret-", "$argon2", "user_password", "share_token", "key_hash", "token_hash"] {
         assert!(!r.text.contains(secret), "export leaks {secret}");
     }
-    assert!(data.get("ingest_keys").is_none() && data.get("reminder_feeds").is_none() && data.get("users").is_none());
+    for k in ["users", "ingest_keys", "api_tokens", "couple_invites", "idempotency_keys", "push_subscriptions"] {
+        assert!(data.get(k).is_none(), "{k} must not be exported");
+    }
+}
+
+/// What `TOKEN_DENIED` keeps a scoped token from reading route by route (week, treats, people,
+/// health, reminders, the token audit log) it does not get through the export either.
+const TOKEN_HIDDEN: &[&str] = &[
+    "habit_versions", "habit_outings", "habit_choices", "habit_hours", "habit_energy",
+    "personal_habits", "personal_habit_days", "practice_months", "practice_days", "week_ticks", "week_results", "treats", "treat_claims", "treat_months", "treat_jar", "people", "person_dates", "person_facts", "followups",
+    "catch_ups", "health_marks", "reminder_feeds", "audit_log",
+];
+
+#[tokio::test]
+async fn a_token_export_leaves_out_what_the_token_rules_deny() {
+    use sha2::Digest;
+    let t = app().await;
+    let a = t.sign_up("tokexporta").await;
+    seed_ledger(&t, &a.user_id).await;
+    let token = format!("joy_{}", nanoid::nanoid!(48));
+    let hash: String = sha2::Sha256::digest(token.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+    sqlx::query("INSERT INTO api_tokens (id, user_id, name, token_hash, scopes, created_at) VALUES ('tok-export', ?, 'test', ?, '[\"money:read\",\"dates:read\"]', '2025-11-24T16:00:00Z')")
+        .bind(&a.user_id)
+        .bind(&hash)
+        .execute(&t.db)
+        .await
+        .unwrap();
+    let by_token = t.call(Method::GET, "/api/export", &[("authorization", &format!("Bearer {token}"))], None).await;
+    assert_eq!(by_token.status, StatusCode::OK, "{}", by_token.text);
+    let by_session = get_as(&t, "/api/export", &a).await;
+    for k in TOKEN_HIDDEN {
+        assert!(by_session.json["data"].get(k).is_some(), "a session export has {k}");
+        assert!(by_token.json["data"].get(k).is_none(), "a token export must not have {k}");
+    }
+    // The rest still comes.
+    assert!(!by_token.json["data"]["transactions"].as_array().unwrap().is_empty());
+    // Every hidden table is one whose route a token is denied: keep the two lists in step.
+    for (route, table) in [("/api/week", "week_ticks"), ("/api/treats", "treats"), ("/api/people", "people"), ("/api/health", "health_marks"), ("/api/reminders", "reminder_feeds"), ("/api/tokens", "audit_log")] {
+        assert!(joy::http::tokens::scopes::denied(route), "{route} is no longer denied to tokens");
+        assert!(TOKEN_HIDDEN.contains(&table));
+    }
 }
 
 #[tokio::test]
-async fn the_last_admin_cannot_be_deleted() {
-    let t = setup().await;
-    let (_, admin_id, admin) = t.user("root").await;
-    t.make_admin(&admin_id).await;
-    let (_, other_id, _) = t.user("plain").await;
-
-    // The only admin, deleting their own account: refused.
-    let r = t.post("/api/common/delete-account", &admin, json!({"password": PW, "confirm": "delete"})).await;
-    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.text);
-    assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM users WHERE user_id = '{admin_id}'")).await, 1);
-    // The guard itself, whoever calls it.
-    let err = joy::handlers::lifecycle::delete_user(&t.db, &admin_id).await;
-    assert!(matches!(err, Err(joy::handlers::common::AppError(StatusCode::CONFLICT, _))));
-
-    // With a second admin, one can remove the other, and then the survivor is protected again.
-    t.make_admin(&other_id).await;
-    assert!(joy::handlers::lifecycle::delete_user(&t.db, &other_id).await.is_ok());
-    assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM users WHERE user_id = '{other_id}'")).await, 0);
-    assert_eq!(t.scalar("SELECT COUNT(*) FROM users WHERE user_role = 'admin'").await, 1);
+async fn a_partners_line_stays_out_of_your_export_until_you_write_yours() {
+    let t = app().await;
+    let (a, b, couple) = couple(&t, "linesa", "linesb").await;
+    t.exec(&format!("INSERT INTO joy_activities (id, couple_id, title, setting, duration) VALUES (9201, '{couple}', 'Walk', 'outdoor', 'short')")).await;
+    t.exec(&format!("INSERT INTO joy_history (id, couple_id, activity_id, outcome, surprise, revealed, drawn_by) VALUES (9202, '{couple}', 9201, 'did_it', 0, 0, 0)")).await;
+    t.exec("INSERT INTO joy_memories (history_id, who, line) VALUES (9202, 0, 'a-only-line')").await;
+    let lines = |r: &Res| r.json["data"]["dates"]["memories"].as_array().unwrap().iter().filter_map(|m| m["line"].as_str().map(String::from)).collect::<Vec<_>>();
+    let b1 = get_as(&t, "/api/export", &b).await;
+    assert!(lines(&b1).is_empty(), "A's line shows before B wrote theirs: {:?}", lines(&b1));
+    assert!(!b1.text.contains("a-only-line"));
+    assert_eq!(lines(&get_as(&t, "/api/export", &a).await), ["a-only-line"], "you always see your own");
+    t.exec("INSERT INTO joy_memories (history_id, who, line) VALUES (9202, 1, 'b-line')").await;
+    let mut both = lines(&get_as(&t, "/api/export", &b).await);
+    both.sort();
+    assert_eq!(both, ["a-only-line", "b-line"]);
 }
 
 #[tokio::test]
-async fn deleting_an_account_cleans_up_the_couple_and_its_photos() {
-    let t = setup().await;
-    let (_, id, token) = t.user("solo").await;
-    assert!(t.post("/api/couple/create", &token, json!({})).await.status.is_success());
-    let couple = t.text(&format!("SELECT couple_id FROM couples WHERE user_0 = '{id}'")).await;
-    t.seed(&id).await;
-    let dir = photo_dir(&couple);
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("1.jpg"), b"x").unwrap();
+async fn a_surprise_sealed_for_you_stays_out_of_your_export() {
+    let t = app().await;
+    let (a, b, couple) = couple(&t, "sealeda", "sealedb").await;
+    // b (slot 1) keeps "Secret supper" as an unrevealed surprise for a.
+    t.exec(&format!("INSERT INTO joy_activities (id, couple_id, title, setting, duration) VALUES (9101, '{couple}', 'Secret supper', 'indoor', 'short')")).await;
+    t.exec(&format!("INSERT INTO joy_history (id, couple_id, activity_id, outcome, surprise, revealed, drawn_by) VALUES (9102, '{couple}', 9101, 'did_it', 1, 0, 1)")).await;
+    t.exec("INSERT INTO joy_memories (history_id, who, line) VALUES (9102, 1, 'hidden line')").await;
+    t.exec("INSERT INTO joy_tasks (history_id, who, task) VALUES (9102, 1, 'book the table')").await;
+    t.exec("INSERT INTO joy_history_photos (history_id, file) VALUES (9102, 'sealed.jpg')").await;
+    t.exec(&format!("INSERT INTO joy_peeks (couple_id, activity_id, who) VALUES ('{couple}', 9101, 1)")).await;
+    t.exec(&format!("INSERT INTO joy_draws (couple_id, activity_id, who, probability, pool_size) VALUES ('{couple}', 9101, 1, 0.5, 2)")).await;
 
-    let r = t.post("/api/common/delete-account", &token, json!({"password": PW, "confirm": "delete"})).await;
-    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
-    assert!(t.leftovers(&id).await.is_empty());
-    assert_eq!(t.scalar(&format!("SELECT COUNT(*) FROM couples WHERE couple_id = '{couple}'")).await, 0);
-    assert!(!dir.exists());
-}
+    // A surprise b planned and then cancelled: the app gives the slip back, so it is exported.
+    t.exec(&format!("INSERT INTO joy_activities (id, couple_id, title, setting, duration) VALUES (9103, '{couple}', 'Called off picnic', 'outdoor', 'short')")).await;
+    t.exec(&format!("INSERT INTO joy_history (id, couple_id, activity_id, outcome, surprise, revealed, drawn_by) VALUES (9104, '{couple}', 9103, 'cancelled', 1, 0, 1)")).await;
 
-#[tokio::test]
-async fn healthz_answers_200_without_a_token_and_503_when_the_database_is_gone() {
-    let t = setup().await;
-    let r = t.call(Method::GET, "/healthz", None, None, "10.9.9.1").await;
-    assert_eq!(r.status, StatusCode::OK);
-    t.db.close().await;
-    let r = t.call(Method::GET, "/healthz", None, None, "10.9.9.1").await;
-    assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE);
-}
-
-#[tokio::test]
-async fn api_tokens_are_shown_once_listed_and_revocable() {
-    let t = setup().await;
-    let (name, _, session) = t.user("mcp").await;
-    let listed = t.get("/api/tokens", &session).await;
-    assert_eq!(listed.status, StatusCode::OK, "{}", listed.text);
-    assert_eq!(listed.json.as_array().unwrap().len(), 0);
-
-    let created = t.post("/api/tokens", &session, json!({
-        "name": "Claude daily brief",
-        "scopes": ["money:read", "dates:read"],
-        "expires_in_days": 90
-    })).await;
-    assert_eq!(created.status, StatusCode::CREATED, "{}", created.text);
-    let raw = created.json["token"].as_str().unwrap();
-    let id = created.json["id"].as_str().unwrap();
-    let hash: String = sqlx::query_scalar("SELECT token_hash FROM api_tokens WHERE id = ?").bind(id).fetch_one(&t.db).await.unwrap();
-    assert_ne!(hash, raw);
-    assert_eq!(hash, joy::handlers::api_tokens::hash_token(raw));
-
-    let again = t.get("/api/tokens", &session).await;
-    assert_eq!(again.status, StatusCode::OK);
-    assert!(!again.text.contains(raw), "the list never shows raw tokens");
-    assert_eq!(again.json[0]["name"], "Claude daily brief");
-    assert_eq!(again.json[0]["revoked_at"], Value::Null);
-
-    let denied = t.get("/api/tokens", raw).await;
-    assert_eq!(denied.status, StatusCode::FORBIDDEN, "API tokens cannot manage tokens");
-    let revoked = t.post(&format!("/api/tokens/{id}/revoke"), &session, json!({})).await;
-    assert_eq!(revoked.status, StatusCode::NO_CONTENT, "{}", revoked.text);
-    assert_eq!(t.get("/api/dashboard/summary", raw).await.status, StatusCode::UNAUTHORIZED);
-    let _ = name;
-}
-
-#[tokio::test]
-async fn brief_works_with_scoped_tokens() {
-    let t = setup().await;
-    let (_, _, session) = t.user("brief").await;
-    let created = t.post("/api/tokens", &session, json!({
-        "name": "daily brief",
-        "scopes": ["money:read", "dates:read"],
-        "expires_in_days": 90
-    })).await;
-    assert_eq!(created.status, StatusCode::CREATED, "{}", created.text);
-    let token = created.json["token"].as_str().unwrap();
-
-    let brief = t.get("/api/brief", token).await;
-    assert_eq!(brief.status, StatusCode::OK, "{}", brief.text);
-    assert!(brief.json["due_next_7_days"].is_array());
-    assert!(brief.json["safe_to_spend_this_month_paise"].is_i64());
-    assert!(brief.json["reward_fund_score_bps"].is_i64());
-    assert!(brief.json["unread_bank_text_count"].is_i64());
-
-}
-
-#[tokio::test]
-async fn pending_dates_works_with_a_dates_read_token() {
-    let t = setup().await;
-    let (_, _, session) = t.user("pending").await;
-    let created = t.post("/api/tokens", &session, json!({
-        "name": "pending dates",
-        "scopes": ["dates:read"],
-        "expires_in_days": 90
-    })).await;
-    assert_eq!(created.status, StatusCode::CREATED, "{}", created.text);
-    let token = created.json["token"].as_str().unwrap();
-    let pending = t.get("/api/dates/pending-happened", token).await;
-    assert_eq!(pending.status, StatusCode::OK, "{}", pending.text);
-    assert!(pending.json.is_array());
-}
-
-/// A table that holds a user's or couple's rows must be in the export or on this list of tables
-/// kept out on purpose. Adding a table without deciding which fails here.
-#[tokio::test]
-async fn every_user_table_is_exported_or_deliberately_left_out() {
-    // Secrets, sessions and bookkeeping that must never leave in a download.
-    const DENIED: &[&str] = &[
-        "users", "ingest_keys", "reminder_feeds", "signup_codes", "_sqlx_migrations", "api_tokens",
-        "joy_seed_activities", "couples", "couple_invites", "idempotency_keys", "push_subscriptions",
-    ];
-    let t = setup().await;
-    let source = include_str!("../../src/handlers/export.rs");
-    let tables: Vec<(String,)> = sqlx::query_as("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
-        .fetch_all(&t.db).await.unwrap();
-    let mut missing = vec![];
-    for (name,) in tables {
-        let cols: Vec<(String,)> = sqlx::query_as(sqlx::AssertSqlSafe(format!("SELECT name FROM pragma_table_info('{name}')"))).fetch_all(&t.db).await.unwrap();
-        let owned = cols.iter().any(|(c,)| c == "user_id" || c == "couple_id");
-        let exported = source.contains(&format!("FROM {name} ")) || source.contains(&format!("JOIN {name} "));
-        if owned && !exported && !DENIED.contains(&name.as_str()) {
-            missing.push(name);
+    let mine = get_as(&t, "/api/export", &a).await;
+    let dates = &mine.json["data"]["dates"];
+    assert!(dates["slips"].as_array().unwrap().iter().any(|s| s["id"] == 9103), "a cancelled surprise's slip is given back");
+    assert!(dates["dates"].as_array().unwrap().iter().any(|d| d["id"] == 9104), "a cancelled surprise's date is exported");
+    assert_eq!(mine.status, StatusCode::OK, "{}", mine.text);
+    for hidden in ["Secret supper", "hidden line", "book the table", "sealed.jpg"] {
+        assert!(!mine.text.contains(hidden), "a's export shows the sealed surprise: {hidden}");
+    }
+    // Nor does any row point at it (a draw or a put-back of the sealed slip).
+    for (key, rows) in mine.json["data"]["dates"].as_object().unwrap() {
+        for row in rows.as_array().unwrap() {
+            for col in ["id", "activity_id", "a_id", "b_id", "history_id", "plan_b"] {
+                let v = row.get(col).and_then(serde_json::Value::as_i64);
+                assert!(!matches!(v, Some(9101 | 9102)), "dates.{key}.{col} points at the sealed surprise");
+            }
         }
     }
-    assert!(missing.is_empty(), "tables neither exported nor denied: {missing:?}");
+
+    // The one planning it has all of it.
+    let theirs = get_as(&t, "/api/export", &b).await;
+    for shown in ["Secret supper", "hidden line", "book the table", "sealed.jpg"] {
+        assert!(theirs.text.contains(shown), "b's export lacks {shown}");
+    }
+    assert_eq!(theirs.json["data"]["dates"]["peeks"].as_array().unwrap().len(), 1);
+    assert_eq!(theirs.json["data"]["dates"]["draws"].as_array().unwrap().len(), 1);
+}
+
+/// A value the export can't turn into JSON is a 500 that names the table and column, never a
+/// silent `null` in a file someone keeps as their copy.
+#[tokio::test]
+async fn export_fails_on_a_value_it_cannot_read() {
+    let t = app().await;
+    let s = t.sign_up("badvalue").await;
+    let id = &s.user_id;
+    t.exec(&format!("INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, merchant, source, dedupe_key) VALUES ('t-{id}', '{id}', '2026-11-01', 'debit', 25000, 'CAFE EXAMPLE', 'sms', 'k-{id}')")).await;
+    assert_eq!(get_as(&t, "/api/export", &s).await.status, StatusCode::OK);
+    t.exec(&format!("UPDATE transactions SET merchant = x'00ff' WHERE txn_id = 't-{id}'")).await;
+    let r = get_as(&t, "/api/export", &s).await;
+    assert_eq!(r.status, StatusCode::INTERNAL_SERVER_ERROR, "{}", r.text);
+    assert_eq!(r.json["message"], "The export could not read transactions.merchant", "{}", r.text);
+}
+
+#[tokio::test]
+async fn no_couple_means_no_dates_section() {
+    let t = app().await;
+    let s = t.sign_up("loneexport").await;
+    let r = get_as(&t, "/api/export", &s).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert!(r.json["data"]["accounts"].is_array());
+    assert!(r.json["data"].get("dates").is_none());
+}
+
+/// Tables that never leave in a download, each with why.
+const DENIED: &[(&str, &str)] = &[
+    ("_sqlx_migrations", "bookkeeping, not anyone's data"),
+    ("users", "the password hash and role; the user name is not worth the risk of the row"),
+    ("api_tokens", "credentials: exporting them would keep a remote connector authorized"),
+    ("ingest_keys", "a hash of the SMS forwarder's key"),
+    ("push_subscriptions", "device endpoints and keys, dropped on every copy"),
+    ("push_sent", "which digests went out, kept 14 days so a doubled run sends nothing"),
+    ("idempotency_keys", "replay records of recent requests: kept 7 days, pruned daily by `http::housekeeping`"),
+    ("server_errors", "per-route 5xx counts, nobody's data"),
+    ("couples", "membership only; the export is already scoped by it"),
+    ("couple_invites", "hashes of join codes"),
+    ("joy_seed_activities", "the starter packs every couple shares, not owned by anyone"),
+];
+
+#[tokio::test]
+async fn every_table_is_exported_or_deliberately_left_out() {
+    let t = app().await;
+    let source = include_str!("../../src/http/export.rs");
+    let tables: Vec<String> = sqlx::query_scalar("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+        .fetch_all(&t.db)
+        .await
+        .unwrap();
+    let mut missing = vec![];
+    for name in &tables {
+        // A table is exported when a query reads FROM it; one only JOINed to scope rows is not.
+        let exported = source.contains(&format!("FROM {name} "));
+        let denied = DENIED.iter().any(|(d, _)| d == name);
+        assert!(!(exported && denied), "{name} is both exported and denied");
+        if !exported && !denied {
+            missing.push(name.clone());
+        }
+    }
+    assert!(missing.is_empty(), "tables neither exported nor denied (export them in src/http/export.rs or deny them here with a reason): {missing:?}");
+    for (d, _) in DENIED {
+        assert!(tables.iter().any(|n| n == d), "{d} is denied but no longer exists");
+    }
+    // Stage 3: take backs are a person's own (by `user_id`), and come after the envelopes' money and
+    // the moves they point at (parents before children).
+    let at = |needle: &str| source.find(needle).unwrap_or_else(|| panic!("export.rs reads {needle}"));
+    let take_backs = at("FROM take_backs WHERE user_id = ?");
+    assert!(take_backs > at("FROM goal_contributions "), "take_backs after goal_contributions");
+    assert!(take_backs > at("FROM moves WHERE user_id = ?"), "take_backs after moves");
+    // Stage 4: every new table is a person's own, by `user_id`, parents before children.
+    for t in ["week_ticks", "week_results", "treats", "treat_claims", "treat_months", "treat_jar", "people", "person_dates", "person_facts", "followups", "catch_ups", "health_marks"] {
+        at(&format!("FROM {t} WHERE user_id = ?"));
+    }
+    // Money-first cutover: the "Not one date" answers are a person's own, after the transactions
+    // they point at.
+    assert!(at("FROM date_group_skips WHERE user_id = ?") > at("FROM transactions WHERE user_id = ?"), "date_group_skips after transactions");
+    let people = at("FROM people WHERE user_id = ?");
+    for child in ["person_dates", "person_facts", "followups", "catch_ups"] {
+        assert!(at(&format!("FROM {child} WHERE user_id = ?")) > people, "{child} after people");
+    }
+    let claims = at("FROM treat_claims WHERE user_id = ?");
+    assert!(claims > take_backs && claims > at("FROM treats WHERE user_id = ?"), "treat_claims after take_backs and treats");
+    assert!(at("FROM treat_jar WHERE user_id = ?") > at("FROM goal_contributions "), "treat_jar after goal_contributions");
 }

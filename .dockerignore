@@ -1,33 +1,51 @@
-.git/
-.env
-.idea/
-.vscode/
+# The image's build context is the repo root (`fly deploy --depot=false`). Kept in: src/,
+# migrations/ (sqlx::migrate!), .sqlx/ (SQLX_OFFLINE), data/, build.rs, Cargo.*, rust-toolchain.toml,
+# web/ and mcp/src with mcp's package files.
+#
+# Left out: what the image never needs, and above all private data (local copies of production,
+# logs, backups, notes, the owner's files). Besides shrinking the upload, this stops an edit to a
+# test, a note or a script from invalidating the `COPY . .` layers and recompiling the server.
+.git
 .github/
-target/
-node_modules/
-web/node_modules/
-web/dist/
-web/dist-static/
+.env
+.env.*
+.claude/
+.idea/
+.superpowers/
+.worktrees/
+.DS_Store
+**/.DS_Store
+
+# Private or local-only
+local-data/
+logs/
+backups/
+reports/
+research_notes/
+january-lab/
+OPEN_ITEMS.md
+*.shortcut
 *.db
 *.db-journal
 *.db-shm
 *.db-wal
-*.md
-fly.toml
-.claude/
+*.db.importing*
+*.db*
 
-# Not needed to build the image. Leaving them out shrinks the upload and, more usefully, stops an edit
-# to a test, a doc or a script from invalidating the `COPY . .` layers and recompiling the server.
-e2e/
-tests/
-# mcp/ is in the image (the remote MCP server); only its installed packages stay out.
-mcp/node_modules/
-tools/
-backups/
-docs/
-reports/
-research_notes/
-deploy/
-scripts/
+# Build output and installed packages
+target/
+**/node_modules/
+web/dist/
+web/dist-static/
 test-results/
 playwright-report/
+
+# Not part of the image
+docs/
+tools/
+e2e/
+tests/
+proptest-regressions/
+scripts/
+*.md
+fly.toml

@@ -1,3 +1,4 @@
+import { SharedFunding } from "@/money/SharedFunding";
 import {
   useEffect,
   useRef,
@@ -7,20 +8,18 @@ import {
 } from "react";
 import {
   addCustomDate,
-  addSaving,
   addSpend,
-  deleteSaving,
   deleteSpend,
-  keepGoal,
   rollover,
   setBudget,
-  setGoal,
 } from "./api";
 import { useKept } from "./ctx";
 import { useStateFrom } from "../components/useStateFrom";
-import { isBudgetHash, isoToday, type RolloverChoice } from "./helpers";
-import { buzz, reduced } from "./motion";
-import type { HistoryView, SavingsState } from "./types";
+import { todayIst } from "@/utils/day";
+import { isBudgetHash, type RolloverChoice } from "./helpers";
+import { datesMoney } from "../money";
+import { reduced } from "./motion";
+import type { HistoryView } from "./types";
 import { useAction } from "./useAction";
 import { useFold } from "./useFold";
 
@@ -52,11 +51,12 @@ function Err({ text }: { text: string }) {
 function BudgetBar({ v }: { v: HistoryView }) {
   const { budget } = v;
   const fill = useFill(budget.pct);
-  if (!budget.budget) {
+  const money = (p: number) => datesMoney(p, budget.currency, `${budget.currency}0`);
+  if (budget.budget_paise === null) {
     return (
       <div className="budget-line">
         <p>
-          <strong>{budget.spent}</strong> spent on dates this month
+          <strong>{money(budget.spent_paise)}</strong> spent on dates this month
         </p>
       </div>
     );
@@ -64,7 +64,8 @@ function BudgetBar({ v }: { v: HistoryView }) {
   return (
     <div className={`budget-line${budget.over ? " is-over" : ""}`}>
       <p>
-        <strong>{budget.spent}</strong> of {budget.budget} spent on dates this
+        <strong>{money(budget.spent_paise)}</strong> of{" "}
+        {money(budget.budget_paise)} spent on dates this
         month
         {budget.over && (
           <span className="k-worth hand"> · over budget, worth it</span>
@@ -80,12 +81,14 @@ function RolloverForm({ v }: { v: HistoryView }) {
   const { busy, err, act } = useAction();
   const r = v.budget.rollover;
   if (!r) return null;
+  const money = (p: number) => datesMoney(p, v.budget.currency);
   const choose = (choice: RolloverChoice) =>
     act(async () => finish(await rollover(choice), { focus: "#k-budget" }));
   return (
     <div className="k-budget-form">
       <p>
-        {r.month} is over: {r.spent} of {r.budget}, so {r.left} left.
+        {r.month} is over: {money(r.spent_paise)} of {money(r.budget_paise)},
+        so {money(r.left_paise)} left.
       </p>
       <p className="k-hint">
         Left over from {r.month}: choose what happens to it.
@@ -97,18 +100,8 @@ function RolloverForm({ v }: { v: HistoryView }) {
           disabled={busy}
           onClick={() => void choose("roll")}
         >
-          Roll {r.left} over
+          Roll {money(r.left_paise)} over
         </button>
-        {v.savings.goal && (
-          <button
-            className="k-btn"
-            type="button"
-            disabled={busy}
-            onClick={() => void choose("save")}
-          >
-            Put it in the savings jar
-          </button>
-        )}
         <button
           className="k-btn"
           type="button"
@@ -223,13 +216,13 @@ export function CustomDateFold({ fold }: { fold: ReturnType<typeof useFold> }) {
   const [title, setTitle] = useState("");
   const [place, setPlace] = useState("");
   const [setting, setSetting] = useState("local");
-  const [on, setOn] = useState(isoToday);
+  const [on, setOn] = useState(todayIst);
   const [cost, setCost] = useState("");
   const reset = () => {
     setTitle("");
     setPlace("");
     setSetting("local");
-    setOn(isoToday());
+    setOn(todayIst());
     setCost("");
   };
   const submit = (e: FormEvent) => {
@@ -241,7 +234,7 @@ export function CustomDateFold({ fold }: { fold: ReturnType<typeof useFold> }) {
       await finish(go);
     });
   };
-  const today = isoToday();
+  const today = todayIst();
   return (
     <details className="k-budget-edit" id="k-add" {...fold.props}>
       <summary>Mark a day to remember</summary>
@@ -301,8 +294,8 @@ export function CustomDateFold({ fold }: { fold: ReturnType<typeof useFold> }) {
             </button>
           )}
         </div>
-        <details className="k-add-more">
-          <summary>Where, what kind, what it cost (optional)</summary>
+        <div className="k-add-more">
+          <p className="k-label">Where, what kind, what it cost (optional)</p>
           <div className="k-inline">
             <input
               className="k-field"
@@ -339,7 +332,7 @@ export function CustomDateFold({ fold }: { fold: ReturnType<typeof useFold> }) {
               aria-label="What it cost"
             />
           </div>
-        </details>
+        </div>
         <div className="k-inline">
           <button className="k-btn" type="submit" disabled={busy}>
             Keep this day
@@ -370,13 +363,20 @@ function OtherSpendFold({ v }: { v: HistoryView }) {
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [on, setOn] = useState("");
+  const [forDate, setForDate] = useState("");
+  // Kept dates this money could be about; a sealed one is not ours to see.
+  const dates = v.months
+    .flatMap((m) => m.items)
+    .filter((k) => !k.sealed)
+    .slice(0, 40);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     void act(async () => {
-      const go = await addSpend(amount, note, on);
+      const go = await addSpend(amount, note, on, forDate ? Number(forDate) : null);
       setAmount("");
       setNote("");
       setOn("");
+      setForDate("");
       await finish(go, { focus: "#k-spend-list" });
     });
   };
@@ -418,6 +418,22 @@ function OtherSpendFold({ v }: { v: HistoryView }) {
             onChange={(e) => setOn(e.target.value)}
             aria-label="Date (blank is today)"
           />
+          {dates.length > 0 && (
+            <select
+              className="k-field"
+              name="history_id"
+              value={forDate}
+              onChange={(e) => setForDate(e.target.value)}
+              aria-label="For which date?"
+            >
+              <option value="">For which date? (optional)</option>
+              {dates.map((k) => (
+                <option key={k.id} value={k.id}>
+                  {k.title} · {k.day_label}
+                </option>
+              ))}
+            </select>
+          )}
           <button className="k-btn" type="submit" disabled={busy}>
             Add
           </button>
@@ -429,6 +445,7 @@ function OtherSpendFold({ v }: { v: HistoryView }) {
               setAmount("");
               setNote("");
               setOn("");
+              setForDate("");
             }}
           >
             Clear
@@ -469,223 +486,12 @@ function OtherSpendFold({ v }: { v: HistoryView }) {
   );
 }
 
-function Savings({ s }: { s: SavingsState }) {
-  const { finish } = useKept();
-  const goalAct = useAction();
-  const putAct = useAction();
-  const keepAct = useAction();
-  const goalFold = useFold();
-  const putFold = useFold();
-  const [goal, setGoalId] = useStateFrom(
-    s.choices.find((c) => c.selected)?.value ?? "",
-    [s.choices],
-  );
-  const [amount, setAmount] = useState("");
-  const [note, setNote] = useState("");
-  const g = s.goal;
-  const fill = useFill(g?.pct ?? 0);
-
-  const keep = () =>
-    keepAct.act(async () => {
-      const go = await keepGoal();
-      // the stamp thumps down onto the slip it just made
-      await finish(go, {
-        after: () => {
-          const hit = /#(k\d+)$/.exec(go.to);
-          const stamp = hit
-            ? document.querySelector<HTMLElement>(`#${hit[1]} .k-stamp`)
-            : null;
-          buzz(12);
-          if (stamp && !reduced() && "animate" in stamp) {
-            stamp.animate(
-              [
-                { opacity: 0, transform: "scale(1.8) rotate(-10deg)" },
-                { opacity: 1, transform: "scale(1) rotate(0)" },
-              ],
-              {
-                duration: 480,
-                delay: 200,
-                easing: "cubic-bezier(.34,1.5,.64,1)",
-                fill: "backwards",
-              },
-            );
-          }
-        },
-      });
-    });
-
-  return (
-    <section className="k-savings" id="k-savings" aria-labelledby="k-savings-h">
-      <h2 className="k-savings-h" id="k-savings-h" tabIndex={-1}>
-        The savings jar
-      </h2>
-      {g ? (
-        <>
-          <div className={`budget-line${g.ready ? " is-ready" : ""}`}>
-            <p>
-              Saving for <strong>{g.title}</strong>: {s.saved} of {g.cost}
-            </p>
-            <span className="budget-bar" style={bar(fill)} aria-hidden="true" />
-          </div>
-          {g.ready ? (
-            <div className="k-budget-form">
-              <p className="k-insight">It’s saved up. Time to go.</p>
-              <button
-                className="k-btn k-btn-stamp"
-                type="button"
-                disabled={keepAct.busy}
-                onClick={() => void keep()}
-              >
-                It’s a date
-              </button>
-              <p className="k-hint">
-                Stamps it into Kept and pays {g.cost} from the jar. That part
-                won’t count against the month it happens in.
-              </p>
-              <Err text={keepAct.err} />
-            </div>
-          ) : (
-            <p className="k-hint">
-              {g.to_go}. A month’s leftover can go in here too.
-            </p>
-          )}
-        </>
-      ) : (
-        <p className="k-hint">
-          {s.saved_raw > 0 && `${s.saved} put aside. `}Pick something to save
-          for, then put money aside until it’s covered.
-        </p>
-      )}
-      <p className="k-hint">
-        The savings jar is for a slip too big for one month, like a trip. A
-        month’s leftover can go in too.
-      </p>
-      <details className="k-budget-edit" {...goalFold.props}>
-        <summary>
-          {g ? "Save for something else" : "Choose what to save for"}
-        </summary>
-        <form
-          className="k-budget-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void goalAct.act(async () => {
-              const go = await setGoal(goal);
-              goalFold.setOpen(false);
-              await finish(go);
-            });
-          }}
-        >
-          <label className="k-label" htmlFor="goal">
-            Saving for
-          </label>
-          <div className="k-inline">
-            <select
-              className="k-field k-goal"
-              id="goal"
-              name="id"
-              value={goal}
-              onChange={(e) => setGoalId(e.target.value)}
-            >
-              <option value="">Nothing for now</option>
-              {s.choices.map((c) => (
-                <option key={c.value} value={c.value}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
-            <button className="k-btn" type="submit" disabled={goalAct.busy}>
-              Save
-            </button>
-          </div>
-          <p className="k-hint">Changing it keeps what’s in the jar.</p>
-          <Err text={goalAct.err} />
-        </form>
-      </details>
-      <details className="k-budget-edit" {...putFold.props}>
-        <summary>Put money in</summary>
-        <form
-          className="k-budget-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void putAct.act(async () => {
-              const go = await addSaving(amount, note);
-              setAmount("");
-              setNote("");
-              await finish(go, { focus: "#k-saving-list, #k-savings-h" });
-            });
-          }}
-        >
-          <label className="k-label" htmlFor="save-amount">
-            How much
-          </label>
-          <div className="k-inline">
-            <input
-              className="k-field"
-              id="save-amount"
-              name="amount"
-              type="text"
-              {...MONEY}
-              required
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              placeholder="e.g. 2000"
-            />
-            <input
-              className="k-field"
-              name="note"
-              type="text"
-              maxLength={80}
-              autoComplete="off"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="Note (optional)"
-              aria-label="Note"
-            />
-            <button className="k-btn" type="submit" disabled={putAct.busy}>
-              Add
-            </button>
-          </div>
-          <p className="k-hint">It doesn’t count as spending this month.</p>
-          <Err text={putAct.err} />
-        </form>
-        {s.recent.length > 0 && (
-          <ul className="k-hint" id="k-saving-list" tabIndex={-1}>
-            {s.recent.map((m) => (
-              <li key={m.id}>
-                {m.on} · {m.amount}
-                {m.note && ` · ${m.note}`}{" "}
-                {m.removable && (
-                  <button
-                    className="k-btn"
-                    type="button"
-                    disabled={putAct.busy}
-                    aria-label={`Take back ${m.amount}`}
-                    onClick={() =>
-                      window.confirm("Delete this saving?") &&
-                      void putAct.act(async () =>
-                        finish(await deleteSaving(m.id), {
-                          focus: "#k-saving-list, #k-savings-h",
-                        }),
-                      )
-                    }
-                  >
-                    Take back
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </details>
-    </section>
-  );
-}
-
-/** `.k-budget`: this month's budget, its editor, past months, other spending, and the savings jar. */
+/** `.k-budget`: this month's budget, its editor, past months and other spending. */
 export function Budget({ v, hash }: { v: HistoryView; hash: string }) {
   return (
     <div className="k-budget" id="k-budget" tabIndex={-1}>
       <BudgetBar v={v} />
+          <SharedFunding />
       {v.budget.carry_note && <p className="k-hint">{v.budget.carry_note}</p>}
       <RolloverForm v={v} />
       {v.cost_insight && <p className="k-insight">{v.cost_insight}</p>}
@@ -696,15 +502,15 @@ export function Budget({ v, hash }: { v: HistoryView; hash: string }) {
           <ul className="k-hint">
             {v.past.map((m) => (
               <li key={m.label}>
-                {m.label} · {m.spent}
-                {m.budget && ` of ${m.budget}`}
+                {m.label} · {datesMoney(m.spent_paise, v.budget.currency)}
+                {m.budget_paise !== null &&
+                  ` of ${datesMoney(m.budget_paise, v.budget.currency)}`}
               </li>
             ))}
           </ul>
         </details>
       )}
       <OtherSpendFold v={v} />
-      <Savings s={v.savings} />
     </div>
   );
 }

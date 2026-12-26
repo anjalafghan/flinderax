@@ -1,0 +1,72 @@
+/* The lights over our year (year/Lights.tsx) and the jar under them (year/jar/YearJar.tsx). What moves is only
+   ever turned, shifted or faded, never blurred: the glow is a picture of one. */
+
+.joy .yl { position: absolute; z-index: 0; top: -4px; left: 50%; width: 100vw; height: 128px; margin-left: -50vw; pointer-events: none; --glow: 0.62; }
+:where(.dark) .joy .yl, .joy:where(.dark *) .yl { --glow: 1; }
+.joy .yl-wash { position: absolute; left: 0; right: 0; top: -40px; height: 330px; opacity: calc(var(--glow) * 0.75); background: radial-gradient(54% 50% at 50% 42%, rgb(255 190 105 / 0.13), rgb(255 180 95 / 0.055) 48%, transparent); }
+.joy .yl-far { position: absolute; border-radius: 50%; translate: -50% -50%; background: radial-gradient(circle, rgb(255 205 130 / 0.8) 0 56%, rgb(255 226 170 / 0.95) 63%, rgb(255 200 120 / 0.2) 69%, transparent 71%); }
+.joy .yl-wire { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.joy .yl-wire path { fill: none; stroke: #2f3d34; stroke-width: 2.6px; vector-effect: non-scaling-stroke; }
+.joy .yl-wire path + path { stroke: #6d8374; stroke-width: 1px; stroke-dasharray: 5 4; }
+.joy .yl-nail { position: absolute; width: 11px; height: 11px; margin: -7px 0 0 -5.5px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff3d2, #c99a4b 45%, #6d4a1c); box-shadow: 0 2px 3px rgb(0 0 0 / 0.45); }
+.joy .yl-at { position: absolute; width: 0; height: 0; }
+.joy .yl-hang { position: absolute; left: -11px; top: -1px; width: 22px; height: 40px; transform-origin: 50% 0; will-change: transform; animation: yl-sway var(--long) ease-in-out var(--late) infinite alternate; }
+@keyframes yl-sway { from { transform: rotate(-4.5deg); } to { transform: rotate(4.5deg); } }
+.joy .yl-bulb { position: absolute; inset: 0; width: 22px; height: 40px; max-width: none; overflow: visible; }
+/* the lit bulb lies over the dark one, and comes on with a stutter */
+.joy .yl-lit { position: absolute; inset: 0; will-change: opacity; animation: yl-on 700ms linear calc(250ms + var(--i) * 65ms) both, yl-breathe calc(var(--long) * 0.8) ease-in-out calc(2.6s + var(--i) * 210ms) infinite alternate; }
+@keyframes yl-on { 0% { opacity: 0; } 14% { opacity: 0.9; } 24% { opacity: 0.12; } 38% { opacity: 0.75; } 48% { opacity: 0.4; } 100% { opacity: 1; } }
+@keyframes yl-breathe { from { opacity: 1; } to { opacity: 0.72; } }
+.joy .yl-halo { position: absolute; left: 50%; top: 64%; width: 150px; height: 150px; margin: -75px; border-radius: 50%; opacity: var(--glow); background: radial-gradient(circle, rgb(255 226 160 / 0.62) 0, rgb(255 204 120 / 0.36) 13%, rgb(255 186 96 / 0.17) 29%, rgb(255 176 84 / 0.07) 47%, rgb(255 170 80 / 0.02) 62%, transparent 72%); }
+@media (max-width: 699px) {
+  /* under the way back, not across it */
+  .joy .yl { height: 88px; top: 42px; }
+  .joy .y-head { padding-top: 84px; }
+  .joy .yl-at:nth-of-type(even) { display: none; }
+  .joy .yl-hang { left: -8px; width: 16px; height: 29px; }
+  .joy .yl-bulb { width: 16px; height: 29px; }
+  .joy .yl-halo { width: 104px; height: 104px; margin: -52px; }
+  .joy .yl-far:nth-of-type(odd) { display: none; }
+}
+
+/* ── the jar ── */
+.joy .yj { --yj-line: #4d6168; --yj-edge: #6f8a92; position: relative; flex: none; display: block; width: clamp(196px, 52vw, 306px); aspect-ratio: 260 / 320; margin: 0 clamp(0px, 2vw, 24px) 0 auto; padding: 0; border: 0; background: none; color: inherit; cursor: grab; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; transform-origin: 50% 92%; transition: transform 520ms cubic-bezier(0.3, 1.9, 0.45, 1); }
+.dark .joy .yj { --yj-line: #f6ead2; --yj-edge: #ffe9c4; }
+.joy .yj:active { opacity: 1; filter: none; scale: none; }
+.joy .yj.is-held { cursor: grabbing; transition: none; }
+.joy .yj:focus-visible { outline: 2px solid var(--stamp); outline-offset: 6px; border-radius: 16px; }
+.joy .yj > svg, .joy .yj-papers { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; overflow: visible; pointer-events: none; }
+.joy .yj-year { font: 400 17px var(--font-display); fill: #8a2417; }
+.joy .yj-tag { transform-box: fill-box; transform-origin: 6% 50%; transform: rotate(9deg); }
+/* the light from inside: it fades to nothing well before its box ends */
+.joy .yj-glow { position: absolute; left: 50%; top: 60%; width: 210%; aspect-ratio: 1; translate: -50% -50%; opacity: 0.35; pointer-events: none; background: radial-gradient(circle, rgb(255 206 128 / 0.42) 0, rgb(255 196 112 / 0.27) 16%, rgb(255 184 98 / 0.13) 31%, rgb(255 176 90 / 0.05) 46%, rgb(255 170 85 / 0.012) 58%, transparent 68%); animation: yj-breathe 5.5s ease-in-out infinite alternate; }
+.dark .joy .yj-glow { --most: 1; }
+@keyframes yj-breathe { from { opacity: calc(var(--most, 0.42) * 0.78); } to { opacity: var(--most, 0.42); } }
+.joy .yj-flies { position: absolute; inset: 0; pointer-events: none; }
+.joy .yj-flies i { position: absolute; width: 0; height: 0; will-change: transform; animation: yj-round var(--s) ease-in-out var(--late) infinite; }
+.joy .yj-flies b { position: absolute; width: 34px; height: 34px; margin: -17px; border-radius: 50%; will-change: opacity, transform; background: radial-gradient(circle, #fffbe2 0 6%, rgb(255 236 160 / 0.85) 12%, rgb(255 218 120 / 0.32) 30%, rgb(255 206 100 / 0.09) 52%, transparent 70%); animation: yj-wink calc(var(--s) * 0.42) ease-in-out var(--late) infinite; }
+.joy .yj-flies i:nth-child(even) { animation-direction: reverse; }
+@keyframes yj-round { 0%, 100% { transform: translate(0, 0); } 18% { transform: translate(17px, -20px); } 37% { transform: translate(-7px, -34px); } 56% { transform: translate(-24px, -9px); } 78% { transform: translate(-9px, 14px); } }
+@keyframes yj-wink { 0%, 100% { opacity: 0.95; } 45% { opacity: 0.18; } 62% { opacity: 0.9; } }
+/* stirred up, they flare and scatter, and calm down again */
+.joy .yj.is-stirred .yj-flies { animation: yj-flare 1.9s cubic-bezier(0.2, 0.7, 0.3, 1); transform-origin: 50% 58%; }
+@keyframes yj-flare { 0% { transform: scale(1); } 22% { transform: scale(1.34, 1.24) rotate(16deg); } 100% { transform: scale(1); } }
+.joy .yj.is-stirred { animation: yj-rock 760ms ease-in-out; }
+@keyframes yj-rock { 0%, 100% { transform: rotate(0); } 16% { transform: rotate(-8deg); } 34% { transform: rotate(6.5deg); } 52% { transform: rotate(-5deg); } 70% { transform: rotate(3deg); } 86% { transform: rotate(-1.4deg); } }
+
+/* ── the music box (year/music/) ── */
+.joy .y-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 14px; }
+.joy .y-acts .ys-play { flex: 1 1 190px; margin-top: 0; }
+.joy .mb { display: inline-flex; align-items: center; gap: 8px; min-height: 52px; padding: 4px 20px 4px 12px; border: 1.5px solid color-mix(in srgb, var(--ink) 42%, transparent); border-radius: 999px; background: none; color: var(--ink); font: 400 1.0625rem/1 var(--font-hand); white-space: nowrap; cursor: pointer; }
+.joy .mb svg { width: 38px; height: 38px; overflow: visible; }
+.joy .mb:focus-visible { outline: 2px solid var(--stamp); outline-offset: 3px; }
+.joy .mb-notes { opacity: 0.45; }
+.joy .mb-crank { transform-origin: 31px 25px; }
+.joy .mb.is-playing .mb-crank { animation: mb-wind 2.4s linear infinite; }
+.joy .mb.is-playing .mb-notes { opacity: 1; animation: mb-hop 0.68s ease-in-out infinite alternate; }
+@keyframes mb-wind { to { transform: rotate(1turn); } }
+@keyframes mb-hop { from { transform: translateY(1px); } to { transform: translateY(-2.5px); } }
+
+/* out of sight, everything holds still (useRest.ts); the string of lights is not even drawn */
+.joy [data-away], .joy [data-away] * { animation-play-state: paused !important; }
+.joy .yl[data-away] { visibility: hidden; }

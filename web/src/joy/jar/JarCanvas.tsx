@@ -63,8 +63,6 @@ interface Props {
   slips: SlipInfo[];
   /** Ids that fit the sentence right now; null = everything fits. */
   matchIds: number[] | null;
-  /** Slips in the jar in all (for the lantern's brightness). */
-  total: number;
   rainy: boolean;
   couple: string;
   /** A request is in flight: a tap on the glass does nothing. */
@@ -82,7 +80,6 @@ const TINTS = ["home", "apart", "local", "day_trip", "travel"] as const;
 export default function JarCanvas({
   slips,
   matchIds,
-  total,
   rainy,
   couple,
   busy,
@@ -260,16 +257,12 @@ export default function JarCanvas({
   useEffect(() => {
     const s = sim.current;
     s.matchSet = matchIds ? new Set(matchIds) : null;
-    elRef.current?.style.setProperty(
-      "--lit",
-      String(matchIds && total ? (matchIds.length / total).toFixed(3) : 1),
-    );
     if (s.first) {
       s.first = false;
       if (!matchIds) return;
     }
     settle(true);
-  }, [matchIds, total]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [matchIds]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ── size, visibility, theme ───────────────────────────── */
   useEffect(() => {
@@ -330,21 +323,11 @@ export default function JarCanvas({
       id="jar"
       ref={elRef}
       aria-hidden="true"
-      data-total={total}
       onPointerDown={nudge}
       style={JAR_STYLE}
     >
       <svg className="jar-back" viewBox="0 0 240 300" focusable="false">
-        <defs>
-          <radialGradient id="lantern" cx="50%" cy="56%" r="50%">
-            <stop offset="0" className="glow-stop" />
-            <stop offset="1" className="glow-stop glow-stop--out" />
-          </radialGradient>
-        </defs>
         <ellipse className="shelf-shadow" cx="122" cy="291" rx="104" ry="7" />
-        <g className="lantern">
-          <ellipse cx="120" cy="196" rx="118" ry="104" fill="url(#lantern)" />
-        </g>
         <path
           className="glass-fill"
           d="M72 56v14c0 10-8 14-22 18-20 6-28 16-28 34v140c0 18 10 28 28 28h140c18 0 28-10 28-28V122c0-18-8-28-28-34-14-4-22-8-22-18V56z"
@@ -355,24 +338,6 @@ export default function JarCanvas({
       <canvas className="jar-slips" ref={canvasRef} />
 
       <svg className="jar-front" viewBox="0 0 240 300" focusable="false">
-        <defs>
-          <clipPath id="inside">
-            <path d="M76 60v10c0 12-10 17-25 21-18 5-25 14-25 31v140c0 15 8 24 24 24h140c16 0 24-9 24-24V122c0-17-7-26-25-31-15-4-25-9-25-21V60z" />
-          </clipPath>
-          <radialGradient id="ff-glow">
-            <stop offset="0" className="ff-core" />
-            <stop offset=".4" className="ff-mid" />
-            <stop offset="1" className="ff-out" />
-          </radialGradient>
-        </defs>
-        <g className="fireflies" clipPath="url(#inside)">
-          <circle cx="70" cy="200" r="5.4" style={ff("5.2s", "-.4s")} />
-          <circle cx="150" cy="160" r="5.0" style={ff("6.4s", "-2.1s")} />
-          <circle cx="112" cy="232" r="5.2" style={ff("4.6s", "-3.3s")} />
-          <circle cx="186" cy="214" r="4.8" style={ff("7.1s", "-1.2s")} />
-          <circle cx="96" cy="140" r="4.7" style={ff("5.8s", "-4.4s")} />
-          <circle cx="168" cy="250" r="5.1" style={ff("6.8s", "-.9s")} />
-        </g>
         <path
           className="glass-base"
           d="M24 268c2 12 11 20 26 20h140c15 0 24-8 26-20q-96 12-192 0z"

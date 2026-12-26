@@ -1,5 +1,6 @@
 // The jar's API calls. They use the shared request helpers in ../api.ts (bearer token, 401 -> /auth),
 // so nothing here knows about tokens.
+import type { BudgetView } from "@/services/generated";
 import { get, post } from "../api";
 import type { RegularCardData } from "../regulars/api";
 import type { PickForm } from "./form";
@@ -15,17 +16,6 @@ export interface Slip {
   title: string;
   setting: string;
   outdoor: boolean;
-}
-
-export interface BudgetView {
-  spent: string;
-  budget: string;
-  budget_raw: string;
-  pct: number;
-  over: boolean;
-  /** What is left of this month's budget ("₹15,370"); empty when none is set. */
-  left: string;
-  carry_note: string;
 }
 
 export interface StepView {
@@ -155,7 +145,6 @@ export interface PickCard {
   paired: ActivityView | null;
   state: PickForm | null;
   can_surprise: boolean;
-  can_veto: boolean;
   partner: string;
   surprise: boolean;
   history_ids: string;
@@ -206,6 +195,12 @@ export const jarApi = {
     post<DayPlan | null>(`${BASE}/tasks/${taskId}/done`, {
       done: done ? "1" : "0",
     }),
+  /** The envelope link for a kept date stops opening. */
+  unshare: (historyId: number) =>
+    post<unknown>(`${BASE}/history/${historyId}/unshare`, {}),
+  /** The envelope link for a slip (sent before anything was kept) stops opening. */
+  unshareSlip: (slipId: number) =>
+    post<unknown>(`${BASE}/slips/${slipId}/unshare`, {}),
   /** Put a day on a date that is already kept (`ids` is the comma-separated history ids). */
   when: (ids: string, at: string, cost = "") =>
     post<{ label: string; ics_url: string; partner: string }>(
