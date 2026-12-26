@@ -34,7 +34,8 @@ export const JAR_TABS: SubTab[] = [
   { to: "/joy/slips", label: "Slips" },
   { to: "/joy/kept", label: "Kept" },
   { to: "/joy/museum", label: "Museum" },
-  { to: "/joy/calendar", label: "Calendar", also: ["/joy/year"] },
+  { to: "/joy/calendar", label: "Calendar" },
+  { to: "/joy/year", label: "Year" },
   { to: "/joy/regulars", label: "Regulars" },
   { to: "/joy/middle", label: "Middle" },
 ];
@@ -53,11 +54,12 @@ export const US_TABS: SubTab[] = [...JAR_TABS, { to: "/people", label: "People" 
 
 /** Me. Month review is routed before its page exists (MePlanned); This week and Treats have their own routes. */
 export const ME_TABS: SubTab[] = [
+  { to: "/me", label: "Habits", exact: true },
   { to: "/me/week", label: "This week" },
   { to: "/me/review", label: "Month review" },
   { to: "/me/treats", label: "Treats" },
   { to: "/me/health", label: "Health" },
-  { to: "/me", label: "Settings", exact: true },
+  { to: "/me/settings", label: "Settings" },
 ];
 
 const under = (pathname: string, p: string) => pathname === p || pathname.startsWith(`${p}/`);

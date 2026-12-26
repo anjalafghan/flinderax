@@ -157,7 +157,7 @@
   }
   .rs-error {
     margin: 0;
-    color: var(--stamp);
+    color: hsl(var(--accent-red));
   }
   .rs-empty {
     color: var(--ink-soft);

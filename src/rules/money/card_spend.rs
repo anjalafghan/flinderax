@@ -46,8 +46,10 @@ impl CardEvidence {
         }
     }
 
+    /// What the rows say was spent: only with a purchase among them. A refund alone (often of an
+    /// earlier period's purchase) says nothing of what was bought since, so the readings answer.
     pub fn net(&self) -> Option<i64> {
-        (self.transaction_count > 0).then(|| self.purchases_paise.saturating_sub(self.refunds_paise).max(0))
+        (self.purchases_paise > 0).then(|| self.purchases_paise.saturating_sub(self.refunds_paise).max(0))
     }
 }
 
@@ -312,6 +314,14 @@ mod ledger_tests {
         b.count(&rows, "b");
         assert_eq!(b.net(), Some(40000));
         assert_eq!(CardEvidence::default().net(), None);
+        // A refund alone says nothing of what was bought: the readings answer.
+        let mut back = CardEvidence::default();
+        back.count(&[row("c", false, "refund", 50_000)], "c");
+        assert_eq!((back.refunds_paise, back.net()), (50_000, None));
+        // More came back than was bought: nothing spent, still from the rows.
+        let mut more = CardEvidence::default();
+        more.count(&[row("c", false, "refund", 50_000), row("c", true, "food", 20_000)], "c");
+        assert_eq!(more.net(), Some(0));
     }
 
     #[test]

@@ -438,7 +438,7 @@
     padding: 0 10px;
     font: 600 0.8125rem/1 var(--font-ui);
     letter-spacing: 0.01em;
-    color: var(--stamp);
+    color: var(--stamp-word);
     background: none;
     border: 0;
     border-radius: 999px;
@@ -581,9 +581,8 @@
     border-radius: 6px;
     border: 1px solid var(--rule);
   }
-  .drawer > summary {
-    list-style: none;
-    cursor: pointer;
+  .drawer > h2 {
+    margin: 0;
     min-height: 56px;
     padding: 0 16px;
     display: flex;
@@ -593,21 +592,10 @@
     color: var(--ink);
     border-radius: 6px;
   }
-  .drawer > summary::-webkit-details-marker {
-    display: none;
-  }
   .drawer-n {
     font-weight: 500;
     font-size: var(--step--1);
     color: var(--ink-soft);
-  }
-  .drawer .chev {
-    margin-left: auto;
-    transition: transform var(--t-small) var(--ease-out);
-    color: var(--ink-soft);
-  }
-  .drawer[open] .chev {
-    transform: rotate(180deg);
   }
   .drawer-ico {
     color: var(--ink-soft);
@@ -847,7 +835,7 @@
     box-shadow: var(--shadow-slip);
   }
   .kind-error svg {
-    color: var(--stamp);
+    color: var(--stamp-word);
     flex: none;
     margin-top: 2px;
   }
@@ -1448,6 +1436,83 @@
 }
 /* ── phones ─────────────────────────────────────────────────── */
 .joy .p-slips {
+  /* The whole slip opens it: only what is itself a link or button sits above the title's overlay. */
+  .slip-closed,
+  .slip-extra {
+    pointer-events: none;
+  }
+  .slip-closed a {
+    pointer-events: auto;
+  }
+  .slips-more {
+    margin: 20px 0 0;
+    text-align: center;
+  }
+  .filter-btn,
+  .filter-clear {
+    display: none;
+  }
+  .group-row {
+    display: contents;
+  }
+  @media (max-width: 767px) {
+    .group-row {
+      display: flex;
+    }
+    .group-index ul {
+      flex-wrap: nowrap;
+      width: max-content;
+      padding: 4px 2px;
+    }
+    .group-index a {
+      white-space: nowrap;
+    }
+    .search-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 4px 8px;
+    }
+    .search-input {
+      flex: 1 1 0;
+      width: auto;
+      min-width: 0;
+      font-size: 16px;
+    }
+    .filter-btn {
+      display: inline-flex;
+      align-items: center;
+      flex: none;
+      min-height: 46px;
+      padding: 0 16px;
+    }
+    .filter-clear {
+      display: block;
+      min-height: 44px;
+      padding: 0 10px;
+      border: 0;
+      background: none;
+      font: 600 var(--step--1)/1 var(--font-ui);
+      color: var(--ink);
+      text-decoration: underline;
+      text-underline-offset: 4px;
+    }
+    .slip-filters:not(.open) {
+      display: none;
+    }
+    .slip-filters select {
+      font-size: 16px;
+    }
+    .slip-closed a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+    }
+    .slips-head {
+      margin: 8px 0 12px;
+    }
+  }
   /* One column on a phone: Plan it / Take out sit on their own row at the bottom right. */
   @media (max-width: 599px) {
     .slip {
@@ -1457,6 +1522,7 @@
       grid-column: 1;
       grid-row: auto;
       justify-content: flex-end;
+      justify-self: end;
       margin: 2px -2px -6px 0;
     }
   }

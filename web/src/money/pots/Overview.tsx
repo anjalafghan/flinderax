@@ -20,7 +20,7 @@ export function Locations({ plan }: { plan: Plan }) {
               : a.role === "spending"
               ? "Spending · before commitments"
               : a.role === "reserve"
-              ? "Reserve · includes earmarks"
+              ? "Reserve · includes money kept for goals and bills"
               : meta?.kind?.toUpperCase() || "Other account";
           return (
             <Link className="joy-line" key={a.account_id} to={"/money/accounts#account-" + a.account_id}>

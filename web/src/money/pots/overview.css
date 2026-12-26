@@ -33,8 +33,7 @@
 }
 .pot-heading,
 .joy-block h2,
-.joy-line,
-.pot-progress {
+.joy-line {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -125,29 +124,6 @@
   margin-top: auto;
   padding-top: 4px;
   font-weight: 540;
-}
-.pot-progress {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 7px;
-  width: 100%;
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--dim);
-  font-weight: 440;
-  margin: 5px 0 2px;
-}
-.pot-progress [role="progressbar"] {
-  height: 7px;
-  border-radius: 10px;
-  overflow: hidden;
-  background: var(--edge);
-}
-.pot-progress [role="progressbar"] > span {
-  display: block;
-  border-radius: 10px;
-  height: 100%;
-  background: var(--tint);
 }
 .joy-overview .concern,
 .joy-summary .concern,
@@ -420,29 +396,24 @@
   }
 
 }
-@media (prefers-reduced-motion: no-preference) {
-  .pair .pot-tile {
-    transition: transform 0.32s cubic-bezier(0.2, 0.7, 0.3, 1);
+.pair .pot-tile {
+  transition: transform 0.32s cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+.pair .pot-tile:before {
+  transition: background-position 0.65s ease;
+}
+.pair .pot-tile:is(:focus-within, :active):before {
+  background-position: 5% 0;
+}
+.pair .pot-tile:active {
+  transform: rotateX(-3deg) scale(0.98);
+}
+@media (hover: hover) {
+  .pair .pot-tile:hover {
+    transform: translateY(-4px) rotateX(2deg) rotateY(-1deg);
   }
-  .pair .pot-tile:before {
-    transition: background-position 0.65s ease;
-  }
-  .pair .pot-tile:is(:focus-within, :active):before {
+  .pair .pot-tile:hover:before {
     background-position: 5% 0;
-  }
-  .pair .pot-tile:active {
-    transform: rotateX(-3deg) scale(0.98);
-  }
-  .pot-progress [role="progressbar"] > span {
-    transition: width 0.45s ease;
-  }
-  @media (hover: hover) {
-    .pair .pot-tile:hover {
-      transform: translateY(-4px) rotateX(2deg) rotateY(-1deg);
-    }
-    .pair .pot-tile:hover:before {
-      background-position: 5% 0;
-    }
   }
 }
 .joy-block.maths summary, .joy-summary details summary, .joy-block.maths a, .joy-summary details a, .net-route a {min-height:44px; padding-block:12px;}

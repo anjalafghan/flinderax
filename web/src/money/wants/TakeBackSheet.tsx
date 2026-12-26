@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { toast } from "@/components/ui/toast";
 import { Label } from "@/components/ui/label";
 import { paiseToInput } from "@/utils/money";
 import { MoneyInput } from "@/components/ui/money-input";
@@ -7,7 +8,7 @@ import { pillClass } from "@/components/ui/panel";
 import type { EnvelopeOut } from "@/services/generated";
 import { inr } from "../format";
 import { useTakeBack, useTakeBackPreview } from "./api";
-import { Sheet } from "./Sheet";
+import { Sheet } from "@/components/ui/sheet";
 
 /** What was typed, once it has stood still for a moment: one preview per amount, not per key. */
 function useSettled(value: string, ms = 250): string {
@@ -25,7 +26,17 @@ function useSettled(value: string, ms = 250): string {
  * move to make. Confirming sends the saved figure the preview was worked out on, so a change in
  * between (another tab, the month's move) answers 409 instead of applying other numbers.
  */
-export function TakeBackSheet({ envelope, onClose, suggested }: { envelope: EnvelopeOut; onClose: () => void; suggested?: number }) {
+type Props = { envelope: EnvelopeOut; onClose: () => void; suggested?: number };
+
+export function TakeBackSheet(props: Props) {
+  return (
+    <Sheet title={`Take back from ${props.envelope.name}`} onClose={props.onClose}>
+      <TakeBackForm {...props} />
+    </Sheet>
+  );
+}
+
+export function TakeBackForm({ envelope, onClose, suggested }: Props) {
   const [amount, setAmount] = useState(suggested ? paiseToInput(Math.min(suggested, envelope.funded_paise)) : "");
   const settled = useSettled(amount);
   const preview = useTakeBackPreview(envelope.id, settled);
@@ -35,9 +46,12 @@ export function TakeBackSheet({ envelope, onClose, suggested }: { envelope: Enve
   const ready = p !== undefined && settled === amount && amount.trim() !== "" && !write.isPending;
   const canMove = p !== undefined && p.amount_paise <= p.funded_paise;
   const confirm = (to_spending: boolean) =>
-    p && write.submit({ goal_id: envelope.id, amount, to_spending, expect_saved_paise: p.saved_now_paise }, onClose);
+    p && write.submit({ goal_id: envelope.id, amount, to_spending, expect_saved_paise: p.saved_now_paise }, () => {
+      toast.success("Saved");
+      onClose();
+    });
   return (
-    <Sheet title={`Take back from ${envelope.name}`} onClose={onClose}>
+    <div className="surface-enter flex flex-col gap-3">
       <p className="m-0 font-mono text-body-sm tabular-nums text-muted-foreground">
         {inr(envelope.funded_paise)} in {envelope.name}
         {envelope.saved_paise > envelope.funded_paise && <> · the rest of its {inr(envelope.saved_paise)} isn't in the bank yet</>}
@@ -71,12 +85,12 @@ export function TakeBackSheet({ envelope, onClose, suggested }: { envelope: Enve
               Leave it in savings
             </button>
             <p className="m-0 text-body-sm text-muted-foreground">
-              This lowers the allocation for {envelope.name} and can't be undone. No cash moves.
+              Less is promised to {envelope.name}, and this can't be undone. No money moves.
             </p>
           </>
         )}
       </div>
       {write.error && <p className="m-0 text-body-sm text-accent-red">{write.error.message}</p>}
-    </Sheet>
+    </div>
   );
 }

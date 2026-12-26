@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from "react";
 
+import { Button } from "@/components/ui/button";
 import { MoneyInput } from "@/components/ui/money-input";
+import { toast } from "@/components/ui/toast";
 import { Chip, Eyebrow, Panel, pillClass } from "@/components/ui/panel";
 import type { AccountEarmarks, Earmark, EarmarkKind, EnvelopeOut, MoveRow } from "@/services/generated";
 import { cn } from "@/utils/cn";
@@ -74,7 +76,7 @@ export function EarmarkBar({
       <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
         {shown.map((e, i) => (
           <li key={`${e.kind}-${e.ref_id ?? i}`} className="flex items-center justify-between gap-3 text-body-sm text-muted-foreground">
-            <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5">
+            <span className={cn("min-w-0 items-center gap-1.5", e.kind === "to_move_back" ? "grid grid-cols-[auto_minmax(0,1fr)]" : "inline-flex flex-wrap")}>
             <span aria-hidden className={cn("h-2 w-2 shrink-0 rounded-pill", purposeOf(e.kind))} />
             {e.kind === "to_move_back" && e.ref_id ? (
               <WaitingToMove earmark={e} id={e.ref_id} />
@@ -134,39 +136,46 @@ function WaitingToMove({ earmark, id }: { earmark: Earmark; id: string }) {
   return (
     <>
       <span>{earmarkText(earmark)} — tap</span>
-      <button type="button" className={pillClass} disabled={moved.isPending} onClick={() => moved.submit({ take_back_id: id })}>
+      <button type="button" className={cn(pillClass, "col-start-2 justify-self-start")} disabled={moved.isPending} onClick={() => moved.submit({ take_back_id: id })}>
         I moved it
       </button>
-      {moved.error && <span className="text-accent-red">{moved.error.message}</span>}
+      {moved.error && <span className="col-start-2 text-accent-red">{moved.error.message}</span>}
     </>
   );
 }
 
-/** "Set balance": the figure the bank app shows, typed in. */
+/** "Set balance": opens the one balance form in place. */
 function SetBalance({ accountId, name }: { accountId: string; name: string }) {
   const [open, setOpen] = useState(false);
-  const [text, setText] = useState("");
-  const write = useSetBalance();
   if (!open)
     return (
       <button type="button" className={pillClass} aria-label={`Set ${name} balance`} onClick={() => setOpen(true)}>
         Set balance
       </button>
     );
+  return <BalanceForm accountId={accountId} name={name} onDone={() => setOpen(false)} />;
+}
+
+/** The figure the bank app shows, typed in. Used on an account's bar and in its sheet. */
+export function BalanceForm({ accountId, name, inSheet, onDone }: { accountId: string; name: string; inSheet?: boolean; onDone: () => void }) {
+  const [text, setText] = useState("");
+  const write = useSetBalance();
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    write.submit({ account_id: accountId, balance: text }, () => setOpen(false));
+    if (write.isPending || text.trim() === "") return;
+    write.submit({ account_id: accountId, balance: text }, () => {
+      toast.success("Saved");
+      onDone();
+    });
   };
   return (
-    <form onSubmit={submit} className="flex flex-wrap items-center gap-2">
-      <MoneyInput aria-label={`${name} balance`} value={text} onChange={(e) => setText(e.target.value)} className="w-36" autoFocus />
-      <button type="submit" className={pillClass} disabled={write.isPending || text.trim() === ""}>
+    <form onSubmit={submit} className="flex flex-wrap items-center justify-end gap-2">
+      {inSheet && <Eyebrow plain className="w-full">Balance the bank shows now (₹)</Eyebrow>}
+      <MoneyInput aria-label={`${name} balance`} value={text} onChange={(e) => setText(e.target.value)} className={inSheet ? "min-w-0 flex-1" : "w-36"} />
+      <Button type="submit" variant="solid" disabled={write.isPending || text.trim() === ""}>
         Save
-      </button>
-      <button type="button" className={pillClass} onClick={() => setOpen(false)}>
-        Cancel
-      </button>
-      {write.error && <p className="m-0 w-full text-body-sm text-accent-red">{write.error.message}</p>}
+      </Button>
+      {write.error && <p role="alert" className="m-0 w-full text-body-sm text-accent-red">{write.error.message}</p>}
     </form>
   );
 }

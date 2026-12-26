@@ -14,7 +14,7 @@ import { todayIst } from "@/utils/day";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Go } from "../api";
-import { errText } from "../components/useBusy";
+import { errText, useBusy } from "../components/useBusy";
 import { mapGoTo } from "../paths";
 import { clearPutbacks, getKept, keptKey } from "../kept/api";
 import { Budget, CustomDateFold } from "../kept/Budget";
@@ -35,6 +35,7 @@ import { SealedSlip, Slip } from "../kept/Slip";
 import { keepsakeOf } from "../keepsakes/made";
 import { visitsOf } from "../keepsakes/scene-find";
 import "../kept/kept.css";
+import { ScrollFade } from "@/components/ui/scroll-fade";
 
 const KEPT_PATH = "/joy/kept";
 
@@ -94,6 +95,19 @@ export default function KeptPage() {
     },
     [qc],
   );
+
+  const [clearErr, setClearErr] = useState("");
+  const clearing = useBusy();
+  const clearList = () =>
+    void clearing.run(async () => {
+      setClearErr("");
+      try {
+        await clearPutbacks();
+        await refresh();
+      } catch (e) {
+        setClearErr(errText(e));
+      }
+    });
 
   const finish = useCallback(
     async (go: Go, opts: FinishOptions = {}) => {
@@ -155,12 +169,14 @@ export default function KeptPage() {
     handled.current = hash;
     if (hash === "#add") {
       openAdd();
+      // Cleared, so the next link to #add opens the form again.
+      navigate({ hash: "" }, { replace: true });
       return;
     }
     const sel = hashSelector(hash);
     if (sel && !/^#(k-)?budget$/.test(hash))
       requestAnimationFrame(() => focusTo(sel, /^#k\d+$/.test(sel)));
-  }, [q.data, hash, openAdd]);
+  }, [q.data, hash, openAdd, navigate]);
 
   // The book is a list of slips: j/k anywhere in it, arrows and Home/End once a slip has focus.
   const ids = useMemo(() => flatIds(months ?? []), [months]);
@@ -229,19 +245,23 @@ export default function KeptPage() {
             </p>
           )}
           {v.kept > 0 && (
-            <p className="k-year">
-              <Link to="/joy/year">
-                Our year so far <span aria-hidden="true">→</span>
-              </Link>
-              {" · "}
-              <Link to="/joy/year#wall">See all our photos</Link>
-              {showMoney && (
-                <>
-                  {" · "}
-                  <a href="#k-budget">Budget</a>
-                </>
-              )}
-            </p>
+            <div className="k-year">
+              <ScrollFade className="k-year-row">
+                <Link to="/joy/year">
+                  Our year so far <span aria-hidden="true">→</span>
+                </Link>
+                <span className="k-sep">·</span>
+                <Link to="/joy/year#wall">See all our photos</Link>
+                <span className="k-sep">·</span>
+                <Link viewTransition to="/me#together">My habits</Link>
+                {showMoney && (
+                  <>
+                    <span className="k-sep">·</span>
+                    <a href="#k-budget">Budget</a>
+                  </>
+                )}
+              </ScrollFade>
+            </div>
           )}
           <CustomDateFold fold={addFold} />
         </header>
@@ -323,6 +343,7 @@ export default function KeptPage() {
                           key={h.id}
                           h={h}
                           index={i}
+                          compact={!isDone(h, todayIst()) && hash !== `#k${h.id}`}
                           scene={scenes.get(h.id) ?? null}
                         />
                       ),
@@ -349,15 +370,19 @@ export default function KeptPage() {
               <button
                 type="button"
                 className="btn"
+                disabled={clearing.busy}
                 onClick={() =>
-                  void clearPutbacks()
-                    .then(() => refresh())
-                    .catch(() => {})
+                  window.confirm("Clear the list of slips you put back?") && clearList()
                 }
               >
                 Reset: clear this list
               </button>
             </p>
+            {clearErr && (
+              <p className="k-form-err" role="alert">
+                {clearErr}
+              </p>
+            )}
             <details className="k-foot-more">
               <summary>Which {v.skipped.length === 1 ? "one" : "ones"}</summary>
               <ul role="list">

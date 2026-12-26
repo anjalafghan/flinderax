@@ -22,6 +22,8 @@ fn money_treat(id: &str, cost: i64) -> TreatListIn {
 fn input() -> PlanInput {
     let mut i = gold();
     i.questions.clear();
+    // The base fixture has only ₹464 beyond Emergency, before the other holds.
+    i.accounts.iter_mut().find(|a| a.id == KOTAK).unwrap().balance = 5_000_000;
     i.goals = vec![GoalIn { safety_net: true, ..need("emergency", 100_000, 20_000, None, 1) }];
     i.treat = TreatIn {
         since: Some(NOV30),
@@ -30,7 +32,7 @@ fn input() -> PlanInput {
         treats: vec![money_treat("cheap", 25_000), money_treat("dear", 100_000)],
         ..Default::default()
     };
-    i.week.results = vec![WeekResultIn { week_start: NOV30, gym: 3, healthy: 5, spent: 0, share: 100, good: true }];
+    i.week.results = vec![WeekResultIn { reward_units: 5, week_start: NOV30, gym: 3, healthy: 5, spent: 0, share: 100, good: true }];
     i
 }
 

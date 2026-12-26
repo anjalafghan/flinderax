@@ -654,7 +654,7 @@
     content: "do it again!";
   }
   .k-hearts:has([value="5"]:checked) .k-hearts-cap {
-    color: var(--stamp);
+    color: var(--stamp-word);
   }
   /* ── the note: one handwritten line ──────────────────────── */
   .k-note {
@@ -717,7 +717,7 @@
     color: var(--ink-soft);
   }
   .k-status[data-tone="ok"] {
-    color: var(--stamp);
+    color: var(--ink);
   }
   /* With JS the form saves itself (hearts on tap, note on blur), so the button steps aside */
   .k-js .k-save {
@@ -1176,7 +1176,7 @@
     padding: 3px 10px 3px 6px;
     font: 600 var(--step--1)/1.3 var(--font-ui);
     letter-spacing: 0.02em;
-    color: var(--stamp);
+    color: var(--ink);
     border: 1px dashed color-mix(in srgb, var(--stamp) 55%, transparent);
     border-radius: 999px;
   }
@@ -1188,29 +1188,28 @@
     background: var(--stamp);
     box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--ink) 25%, transparent);
   }
-  /* ── the slip's tools row ────────────────────────────────── */
   .k-tools {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    column-gap: 18px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
     margin-top: 8px;
-    padding-top: 2px;
+    padding-top: 16px;
     border-top: 1px dashed var(--rule);
   }
-  .k-tools > details[open] {
-    flex-basis: 100%;
+  .k-date-del {
+    border-top: 1px dashed var(--rule);
+    padding-top: 16px;
   }
-  .k-tools > details > form {
-    padding: 2px 0 10px;
+  .k-when-form .k-label {
+    display: block;
+    margin: 0 0 6px;
   }
-  .k-tools > details > form p {
-    margin: 0 0 10px;
-    font-size: var(--step--1);
-    color: var(--ink);
+  .k-when-form .k-hint + .k-label {
+    margin-top: 12px;
   }
-  .k-tools > details[open] > summary {
-    color: var(--ink);
+  .k-when-form .k-money, .k-cabs {
+    min-width: 0;
+    max-width: 100%;
   }
   .k-when-form .k-field {
     width: min(100%, 15.5rem);
@@ -1219,7 +1218,7 @@
     display: none;
   }
   .k-form-err {
-    color: var(--stamp);
+    color: hsl(var(--accent-red));
     font-weight: 600;
   }
   .k-photo-form {
@@ -1259,7 +1258,7 @@
   .k-photo-status[data-tone="err"] {
     flex-basis: 100%;
     padding-bottom: 8px;
-    color: var(--stamp);
+    color: hsl(var(--accent-red));
     font-weight: 600;
   }
   .k-photo-form.is-busy .k-tool {
@@ -1638,7 +1637,7 @@
     width: 18px;
     text-align: center;
     font-weight: 700;
-    color: var(--stamp);
+    color: var(--stamp-word);
   }
   .k-cost-ico {
     display: inline-block;
@@ -1649,7 +1648,7 @@
     white-space: nowrap;
   }
   .k-cost-diff.is-over {
-    color: var(--stamp);
+    color: var(--stamp-word);
     font-weight: 600;
   }
   .k-money {
@@ -1745,8 +1744,41 @@
     align-items: center;
     min-height: 44px;
     font: 600 1.3rem/1 var(--font-hand);
-    color: var(--stamp);
+    color: var(--stamp-word);
     text-decoration: none;
+  }
+  .k-year-row {
+    display: contents;
+  }
+  @media (max-width: 767px) {
+    .k-head {
+      padding-top: 8px;
+    }
+    .k-since {
+      margin-top: 6px;
+    }
+    .k-year {
+      display: block;
+    }
+    .k-year-row {
+      display: flex;
+      gap: 8px;
+    }
+    .k-year a {
+      flex: none;
+      padding: 0 16px;
+      white-space: nowrap;
+      font-size: 1.05rem;
+      border: 1px solid hsl(var(--separator));
+      border-radius: 999px;
+      background: hsl(var(--card));
+    }
+    .k-sep {
+      display: none;
+    }
+    .k-row-t > span {
+      font-size: 13px;
+    }
   }
   /* ── two lines: one from each of us ──────────────────────── */
   .k-lines {

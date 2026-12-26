@@ -135,6 +135,15 @@ pub(crate) const USER_TABLES: &[(&str, &str)] = &[
     ("reserve_before_answers", "SELECT * FROM reserve_before_answers WHERE user_id = ?"),
     // Stage 4: the weekly check, the treat jar (its claims point at take backs, its ledger at goal
     // money, so both come after those), people and health. Each is a person's own.
+    ("personal_habits", "SELECT * FROM personal_habits WHERE user_id = ?"),
+    ("personal_habit_days", "SELECT * FROM personal_habit_days WHERE user_id = ?"),
+    ("habit_versions", "SELECT * FROM habit_versions WHERE user_id = ?"),
+    ("habit_outings", "SELECT o.* FROM habit_outings o JOIN joy_history h ON h.id=o.history_id JOIN couples c ON c.couple_id=h.couple_id WHERE o.user_id=? AND o.user_id IN (c.user_0,c.user_1) AND h.outcome='did_it' AND h.confirmed_at IS NOT NULL AND (h.surprise=0 OR h.revealed=1 OR h.drawn_by=CASE WHEN c.user_0=o.user_id THEN 0 ELSE 1 END)"),
+    ("habit_choices", "SELECT * FROM habit_choices WHERE user_id = ?"),
+    ("habit_hours", "SELECT * FROM habit_hours WHERE user_id = ?"),
+    ("habit_energy", "SELECT * FROM habit_energy WHERE user_id = ?"),
+    ("practice_months", "SELECT * FROM practice_months WHERE user_id = ?"),
+    ("practice_days", "SELECT * FROM practice_days WHERE user_id = ?"),
     ("week_ticks", "SELECT * FROM week_ticks WHERE user_id = ?"),
     ("week_results", "SELECT * FROM week_results WHERE user_id = ?"),
     ("habit_shares", "SELECT * FROM habit_shares WHERE user_id = ?"),
@@ -226,6 +235,15 @@ fn dates_tables(who: usize) -> Vec<(&'static str, String)> {
 /// a token is denied that route (`scopes::TOKEN_DENIED`), so the export must not hand it the data
 /// either. `tests/api/lifecycle.rs` keeps this in step with the deny list.
 const TOKEN_HIDDEN: &[(&str, &str)] = &[
+    ("habit_versions", "/api/week"),
+    ("habit_outings", "/api/week"),
+    ("habit_choices", "/api/week"),
+    ("habit_hours", "/api/week"),
+    ("habit_energy", "/api/week"),
+    ("personal_habits", "/api/week"),
+    ("personal_habit_days", "/api/week"),
+    ("practice_months", "/api/week"),
+    ("practice_days", "/api/week"),
     ("week_ticks", "/api/week"),
     ("week_results", "/api/week"),
     ("habit_shares", "/api/week"),

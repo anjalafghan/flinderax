@@ -153,7 +153,7 @@
   min-height: 1.2em;
 }
 .joy .set-err {
-  color: var(--stamp);
+  color: hsl(var(--accent-red));
   font-weight: 600;
 }
 .joy .settle-big {

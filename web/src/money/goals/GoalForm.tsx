@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { MoneyInput } from "@/components/ui/money-input";
 import { Select } from "@/components/ui/select";
+import { toast } from "@/components/ui/toast";
 import type { GoalBucket, GoalOut } from "@/services/generated";
 import { paiseToInput } from "@/utils/money";
 import { useAccounts } from "../api";
@@ -74,7 +75,10 @@ export function GoalForm({ initial, onDone }: { initial?: GoalOut; onDone: () =>
     if (accountId) body.account_id = accountId;
     if (initial) Object.assign(body, { goal_id: initial.id, kind: initial.kind });
     else if (bucket === "needs" && isEmergency) body.kind = "emergency";
-    save.submit(body, onDone);
+    save.submit(body, () => {
+      toast.success(initial ? "Saved" : "Added");
+      onDone();
+    });
   };
 
   return (

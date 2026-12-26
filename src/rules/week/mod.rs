@@ -36,6 +36,7 @@ pub struct TickIn {
 /// One frozen week (`week_results`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WeekResultIn {
+    pub reward_units: i64,
     pub week_start: Date,
     pub gym: i64,
     pub healthy: i64,

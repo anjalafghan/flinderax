@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   cleanup,
   fireEvent,
-  render,
   screen,
   waitFor,
 } from "@testing-library/react";
+import { renderPage as render } from "@/test/page";
 import { LinkPayment } from "./LinkPayment";
 
 let calls: { url: string; body?: unknown }[];
@@ -44,7 +44,6 @@ describe("LinkPayment", () => {
   test("opens to your debits around the day, with their amounts, and links the one you tap", async () => {
     let done = 0;
     render(<LinkPayment historyId={5} linked={[]} onDone={() => done++} />);
-    fireEvent.click(screen.getByText(/which payment was this/i));
     expect(await screen.findByText(/Saltt dinner · ₹1,230\.50/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /link saltt dinner/i }));
     await waitFor(() => expect(done).toBe(1));
@@ -56,7 +55,6 @@ describe("LinkPayment", () => {
   test("says when there is nothing to link", async () => {
     candidates = [];
     render(<LinkPayment historyId={5} linked={[]} onDone={() => {}} />);
-    fireEvent.click(screen.getByText(/which payment was this/i));
     expect(
       await screen.findByText(/no payments of yours around that day/i),
     ).toBeTruthy();
@@ -78,8 +76,7 @@ describe("LinkPayment", () => {
     expect(screen.getByText(/paid with Saltt dinner/i)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /unlink saltt dinner/i }));
     await waitFor(() => expect(done).toBe(1));
-    expect(calls[0]?.url).toContain("/history/5/unlink");
-    expect(calls[0]?.body).toEqual({ txn_id: "t1" });
+    expect(calls.find((c) => c.url.endsWith("/history/5/unlink"))?.body).toEqual({ txn_id: "t1" });
   });
 
   test("with a payment linked, another can be added and the linked one is not offered again", async () => {
@@ -90,7 +87,6 @@ describe("LinkPayment", () => {
         onDone={() => {}}
       />,
     );
-    fireEvent.click(screen.getByText(/add another payment/i));
     expect(await screen.findByText(/Chai · ₹90/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^link saltt dinner/i })).toBeNull();
   });

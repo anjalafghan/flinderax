@@ -36,6 +36,8 @@ test("a good week unlocks a treat; enjoyed and moved, the jar holds the rest", a
   // The month's move fills the jar.
   const fresh = await (await page.request.get("/api/dashboard/summary")).json();
   await post(page.request, "/api/moves/record", { kind: "allocation", key, amount_paise: fresh.budget.allocation_paise, mode: "moved", from_account_id: hdfc, to_account_id: kotak });
+  // The savings arrive: a treat is only ever paid from money the reserve really holds.
+  await post(page.request, "/api/account/update_balance", { account_id: kotak, balance: "1,16,000" });
   // A decided good week: the first Monday of the pay period.
   const monday = new Date(`${key}T00:00:00`);
   while (monday.getDay() !== 1) monday.setDate(monday.getDate() + 1);

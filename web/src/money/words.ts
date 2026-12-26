@@ -1,7 +1,7 @@
 // The Money place's sentences, built from the server's figures (owner test feedback O-1 to O-3):
 // what is held in hand, a fixed payment's line and an earmark's line. The "What was it?" words
 // come from the server (rules::money::picker). Pure: the components that show them import from here.
-import type { Earmark, EnvelopeOut, FixedOut, HeldPart, Plan } from "@/services/generated";
+import type { Earmark, EnvelopeOut, FixedOut, HeldPart } from "@/services/generated";
 import { inr } from "./format";
 
 /** A held part in the page's words: "for Dates", "for office travel", "for card bills". */
@@ -28,14 +28,6 @@ export function heldWords(h: HeldPart): string {
     case "allowance":
       return "beyond your allowance";
   }
-}
-
-/** "₹0 free to spend · ₹4,522 in hand: ₹2,934 for Dates, ₹1,588 for office travel" (O-1). */
-export function inHandText(plan: Plan): string {
-  const h = plan.in_hand;
-  const parts = h.held.map((x) => `${inr(x.paise)} ${heldWords(x)}`).join(", ");
-  const short = h.short_paise > 0 ? `; ${inr(h.short_paise)} short` : "";
-  return `${inr(h.free_paise)} free to spend · ${inr(h.in_hand_paise)} in hand${parts ? `: ${parts}` : ""}${short}`;
 }
 
 /** "₹2,000 · paid ₹412 · left ₹1,588": one fixed payment this pay period (O-2). */

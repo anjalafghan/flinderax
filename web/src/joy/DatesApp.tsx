@@ -85,7 +85,7 @@ export default function DatesApp() {
                 <Route path="middle" element={<MiddlePage />} />
                 <Route
                   path="settings"
-                  element={<Navigate to="/me" replace />}
+                  element={<Navigate to="/me/settings" replace />}
                 />
                 <Route path="kept" element={<KeptPage />} />
                 <Route path="museum" element={<MuseumPage />} />

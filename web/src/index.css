@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "./theme/color.css";
 @import "./motion/motion.css";
+@import "./motion/checks.css";
 @variant dark (&:where(.dark, .dark *));
 
 /*
@@ -564,18 +565,30 @@
   }
 }
 
+/* On a phone, held at arm's length, captions and secondary lines are a step larger. */
+@media (max-width: 767px) {
+  :root {
+    --text-body-sm: 13px;
+    --text-body-sm--line-height: 18px;
+  }
+}
+
 /* ---- Motion answers a touch: controls dim while pressed, and pages cross-fade. ---- */
 button:not(:disabled),
 [role="button"],
 a {
   transition:
-    opacity 0.15s ease,
-    background-color 0.2s ease,
-    color 0.2s ease;
+    scale 180ms var(--ease-state),
+    opacity 180ms var(--ease-state),
+    background-color 180ms var(--ease-state),
+    color 180ms var(--ease-state),
+    border-color 180ms var(--ease-state);
 }
 button:not(:disabled):active,
-[role="button"]:active {
+[role="button"]:active,
+a:active {
   opacity: 0.6;
+  scale: 0.98;
 }
 
 ::view-transition-old(root) {

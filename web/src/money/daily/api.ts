@@ -1,9 +1,9 @@
 // The daily flows' reads and writes: "I moved ₹X" and its undo, a pasted bank text, and the texts
 // joy couldn't read. Every write sends an Idempotency-Key and, once it lands, refreshes the plan,
 // the moves and the transactions (and what else it changes).
-import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useRef } from "react";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
+import { useKeyedWrite } from "@/hooks/useKeyedWrite";
 import api from "@/services/api";
 import type { Inbox, InboxItem, IngestResult, LedgerAction, MoveId, ParsePayload, RecordMove, ReserveOffer } from "@/services/generated";
 import { moneyKeys } from "../api";
@@ -19,58 +19,19 @@ export const dailyKeys = { unread: ["ingest", "unrecognized"] as const };
 const REFRESHED = [moneyKeys.plan, moneyKeys.questions, moneyKeys.moves, moneyKeys.wants, moneyKeys.accounts, txnKeys.all, dailyKeys.unread, moneyKeys.cards, ["today"], ["goals"]] as const;
 const refresh = (qc: QueryClient) => Promise.all(REFRESHED.map((queryKey) => qc.invalidateQueries({ queryKey })));
 
-/** A request that never reached the server (no signal): safe to send again under the same key. */
-const noSignal = (count: number, err: unknown) => count < 2 && err instanceof TypeError;
-
 const post = <R>(url: string, body: unknown, key: string) => api.post<R>(url, body, { headers: { "Idempotency-Key": key } }).then((r) => r.data);
 
-/**
- * A write whose Idempotency-Key outlives a failure: a second tap of the same thing after an error
- * (or a lost answer) sends the same key, so the server does it once. A success frees the key; a
- * different body gets a new one. `run` gets the key and may send several requests under it.
- */
+/** The app's keyed save, refreshing everything a daily write can change. `run` may send several requests under its key. */
 function useStickyWrite<T, R>(run: (body: T, key: string) => Promise<R>) {
   const qc = useQueryClient();
-  const held = useRef<{ sig: string; key: string } | null>(null);
-  // A second tap before React has re-rendered the button disabled still sends nothing.
-  const inFlight = useRef(false);
-  const m = useMutation({
-    mutationFn: ({ body, key }: { body: T; key: string }) => run(body, key),
-    retry: noSignal,
-    retryDelay: 300,
-    onSettled: () => refresh(qc),
-  });
+  const { send, ...w } = useKeyedWrite<T, R>(run, { refresh: () => refresh(qc) });
   return {
-    isPending: m.isPending,
-    error: m.error as Error | null,
-    data: m.data,
-    reset: m.reset,
-    /**
-     * Forget the held key: what it did has been undone, so the next tap is a new write. Without
-     * this a retry after Undo would replay the undone move under its old key.
-     */
-    forget: () => {
-      held.current = null;
-      m.reset();
-    },
-    submit: (body: T, onSuccess?: (data: R) => void, onError?: (err: Error) => void) => {
-      if (inFlight.current) return;
-      inFlight.current = true;
-      const sig = JSON.stringify(body);
-      if (held.current?.sig !== sig) held.current = { sig, key: crypto.randomUUID() };
-      void m
-        .mutateAsync({ body, key: held.current.key })
-        .then(
-          (data) => {
-            held.current = null;
-            onSuccess?.(data);
-          },
-          (err: Error) => onError?.(err),
-        )
-        .finally(() => {
-          inFlight.current = false;
-        });
-    },
+    ...w,
+    submit: (body: T, onSuccess?: (data: R) => void, onError?: (err: Error) => void) =>
+      void send(body)?.then(
+        (data) => onSuccess?.(data),
+        (err: Error) => onError?.(err),
+      ),
   };
 }
 

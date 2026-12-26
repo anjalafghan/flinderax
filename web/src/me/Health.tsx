@@ -1,3 +1,4 @@
+import { Sheet } from "@/components/ui/sheet";
 import { CardsSkeleton } from "@/components/ui/skeleton";
 import { useState, type FormEvent } from "react";
 
@@ -66,14 +67,14 @@ export function Chart({ measure, label, unit, points }: { measure: string; label
 type Body = { kind: string; measured_on: string; value?: string; note?: string };
 type DeleteBody = { mark_id: string };
 
-/** One measure: its figure and chart, "Add weight" for a new one, and the last readings to tidy up. */
+/** One measure: its figure and chart, "Add weight" for a new one, and readings newest first. */
 function Add({ kind, label, unit, points }: { kind: "weight" | "waist"; label: string; unit: string; points: Point[] }) {
   const write = usePost<Body>(healthKey);
   const [value, setValue] = useState("");
   const [on, setOn] = useState(() => localDay());
   const [note, setNote] = useState("");
   const remove = usePost<DeleteBody>(healthKey);
-  const [tidy, setTidy] = useState(false);
+  const [reading, setReading] = useState<Point | null>(null);
   const submit = async (e: FormEvent, close: () => void) => {
     e.preventDefault();
     if (value.trim() && (await write.send("/api/health/add", { kind, measured_on: on, value: value.trim(), ...(note.trim() ? { note: note.trim() } : {}) }))) {
@@ -117,35 +118,40 @@ function Add({ kind, label, unit, points }: { kind: "weight" | "waist"; label: s
         )}
       </AskForm>
       {points.length > 0 && (
-        <ul aria-label={`Recent ${label.toLowerCase()} readings`} className="m-0 flex list-none flex-col divide-y divide-separator p-0">
-          {[...points]
-            .reverse()
-            .slice(0, 5)
-            .map((p) => (
-              <li key={p.mark_id} className="flex items-center justify-between gap-3 py-2 text-body-md text-foreground">
-                <span>
-                  {longDay(p.on)} · <span className="font-mono tabular-nums">{`${tenths(p.value_x10)} ${unit}`}</span>
-                </span>
-                {tidy && <ConfirmButton size="sm" aria-label={`Delete ${label.toLowerCase()} reading from ${longDay(p.on)}`} disabled={remove.isPending} confirmLabel="Delete it?" onConfirm={() => void remove.send("/api/health/delete", { mark_id: p.mark_id })}>
-                  Delete
-                </ConfirmButton>}
-              </li>
-            ))}
+        <ul aria-label={`Recent ${kind} readings`} className="m-0 flex max-h-64 list-none flex-col divide-y divide-separator overflow-y-auto p-0">
+          {[...points].reverse().map((p) => (
+            <li key={p.mark_id}>
+              <button
+                type="button"
+                className="flex min-h-11 w-full items-center gap-1 py-2 text-left text-body-md text-foreground hover:bg-raised"
+                onClick={() => {
+                  remove.reset();
+                  setReading(p);
+                }}
+              >
+                {longDay(p.on)} · <span className="font-mono tabular-nums">{`${tenths(p.value_x10)} ${unit}`}</span>
+              </button>
+            </li>
+          ))}
         </ul>
       )}
-      {points.length > 0 && (
-        <button type="button" className={`${pillClass} self-start`} aria-expanded={tidy} aria-label={`${tidy ? "Done tidying" : "Tidy up"} ${label.toLowerCase()} readings`} onClick={() => setTidy(!tidy)}>
-          {tidy ? "Done" : "Tidy up"}
-        </button>
+      {reading && (
+        <Sheet title={`${label} on ${longDay(reading.on)}`} onClose={() => setReading(null)}>
+          <p className="m-0 font-mono text-metric-xl">{tenths(reading.value_x10)} {unit}</p>
+          {remove.error && <p role="alert" className="m-0 text-body-sm text-accent-red">{remove.error.message}</p>}
+          <div className="border-t border-separator pt-4">
+            <ConfirmButton
+              className="min-h-11"
+              disabled={remove.isPending}
+              confirmLabel="Delete this reading?"
+              onConfirm={() => void remove.send("/api/health/delete", { mark_id: reading.mark_id }).then((ok) => ok && setReading(null))}
+            >
+              Delete
+            </ConfirmButton>
+          </div>
+        </Sheet>
       )}
-      {[write.error, remove.error].map(
-        (err, i) =>
-          err && (
-            <p key={i} role="alert" className="m-0 text-body-sm text-accent-red">
-              {err.message}
-            </p>
-          ),
-      )}
+      {write.error && <p role="alert" className="m-0 text-body-sm text-accent-red">{write.error.message}</p>}
     </Panel>
   );
 }

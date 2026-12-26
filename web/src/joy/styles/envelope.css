@@ -104,7 +104,7 @@
     font: 600 0.78rem/1 var(--font-ui);
     letter-spacing: 0.12em;
     text-transform: uppercase;
-    color: var(--stamp);
+    color: var(--stamp-word);
   }
   .env-peek-t {
     margin: 8px 0 0;
@@ -185,7 +185,7 @@
     font: 600 0.8rem/1 var(--font-ui);
     letter-spacing: 0.14em;
     text-transform: uppercase;
-    color: var(--stamp);
+    color: var(--stamp-word);
   }
   .env-t {
     margin: 10px 0 0;
@@ -194,7 +194,7 @@
   .env-when {
     margin: 8px 0 0;
     font: 600 1.25rem/1.2 var(--font-hand);
-    color: var(--stamp);
+    color: var(--stamp-word);
   }
   .env-place {
     margin: 14px 0 0;
@@ -236,7 +236,7 @@
     font-weight: 600;
   }
   .env-at {
-    color: var(--stamp);
+    color: var(--stamp-word);
     font-variant-numeric: tabular-nums;
   }
   .env-locked {

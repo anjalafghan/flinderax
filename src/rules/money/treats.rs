@@ -26,7 +26,7 @@ pub enum TreatState {
 /// The good decided weeks since `since` (a treat's last claim, else the day it was added): weeks
 /// whose last day is after it.
 pub fn good_weeks_since(plan: &Plan, since: Date) -> i64 {
-    plan.treat_jar.decided.iter().filter(|(s, good)| *good && *s + time::Duration::days(6) > since).count() as i64
+    plan.treat_jar.decided.iter().filter(|(s, units)| *units == 5 && *s + time::Duration::days(6) > since).count() as i64
 }
 
 /// When `t` was last enjoyed.
@@ -54,10 +54,51 @@ pub fn treat_state(t: &TreatListIn, good_weeks: i64, unlocked: i64) -> TreatStat
     }
 }
 
+/// Restoring a pending claim to its original priority prevents the act of
+/// claiming it from outranking emergency or goal money when balances change.
+fn backed(plan: &Plan, pending: Option<&str>) -> i64 {
+    use super::earmarks::EarmarkKind;
+    use super::funding::FundingTier;
+    let matches = |l: &super::funding::FundingLine| match pending {
+        Some(id) => l.kind == EarmarkKind::ToMoveBack && l.ref_id.as_deref() == Some(id),
+        None => l.kind == EarmarkKind::TreatJar,
+    };
+    for a in &plan.funding.accounts {
+        if let Some(line) = a.lines.iter().find(|l| matches(l)) {
+            let held = a.lines.iter().filter(|l| !matches(l) && l.kind != EarmarkKind::TreatJar && l.tier != FundingTier::Other)
+                .map(|l| l.allocated_paise).fold(0i64, i64::saturating_add);
+            return line.funded_paise.min(a.balance_paise.saturating_sub(held).max(0));
+        }
+    }
+    0
+}
+
+pub fn available(plan: &Plan) -> i64 {
+    plan.treat_jar.unlocked_paise.min(backed(plan, None))
+}
+
+/// The bank already shows the money of the take back `id` leaving the reserve.
+fn has_left(input: &PlanInput, id: &str) -> bool {
+    input.treat.already_left.iter().any(|l| l.take_back_id == id)
+}
+
+/// Whether "I moved it" can be said: the reserve still covers it, or the bank shows it went (the
+/// funded-money ruling: a transfer that already happened can be confirmed after the balance falls).
+fn can_move(input: &PlanInput, plan: &Plan, id: &str, amount: i64) -> bool {
+    has_left(input, id) || (plan.treat_jar.shortfall == 0 && backed(plan, Some(id)) >= amount)
+}
+
+const WAIT: &str = "The reserve can’t cover this treat yet. Check your balance and savings transfer.";
+
 /// `t`'s state today.
 pub fn state_of(input: &PlanInput, plan: &Plan, t: &TreatListIn) -> TreatState {
     let since = last_enjoyed(input, &t.id).unwrap_or(t.created_on);
-    treat_state(t, good_weeks_since(plan, since), plan.treat_jar.unlocked_paise)
+    let state = treat_state(t, good_weeks_since(plan, since), plan.treat_jar.unlocked_paise);
+    if state == TreatState::Unlocked && t.kind == TreatKind::Money
+        && (t.cost.unwrap_or(0) > available(plan) || super::input::Accounts::of(&input.accounts).spend.is_empty()) {
+        return TreatState::Locked(WAIT.into());
+    }
+    state
 }
 
 /// What can be done with a treat.
@@ -162,6 +203,9 @@ pub fn decide(input: &PlanInput, plan: &Plan, action: &TreatAction, new_id: &mut
             if t.moved_on.is_some() {
                 return Err(TreatRefusal::AlreadyMoved);
             }
+            if !can_move(input, plan, take_back_id, t.amount) {
+                return Err(TreatRefusal::Locked(WAIT.into()));
+            }
             Ok(vec![TreatWrite::RecordTap { take_back_id: take_back_id.clone(), amount: t.amount }])
         }
     }
@@ -200,6 +244,12 @@ pub struct OpenTreat {
 /// The treats page: the jar, the list (archived ones left out) and what can still be undone.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct TreatsOut {
+    pub available_paise: i64,
+    pub shortfall_paise: i64,
+    pub earned_percent: i64,
+    pub filled_paise: i64,
+    pub starts_on: Option<String>,
+    pub next_period: String,
     pub jar: super::treat_jar::TreatJarOut,
     pub treats: Vec<TreatOut>,
     pub open: Vec<OpenTreat>,
@@ -235,11 +285,27 @@ pub fn treats_out(input: &PlanInput, plan: &Plan) -> TreatsOut {
                 None if c.on >= plan.period.start => 0,
                 None => return None,
             };
-            let move_text = (amount > 0).then(|| between.as_ref().map(|(r, s)| format!("Move {} from {r} to {s}", format_inr(amount)))).flatten();
+            let move_text = c.take_back_id.as_ref().filter(|id| can_move(input, plan, id, amount)).zip(between.as_ref()).map(|(id, (r, s))| {
+                if has_left(input, id) {
+                    // A question, never "Move": it must not be sent a second time.
+                    format!("{} has already left {r}. If it was for this treat, say you moved it", format_inr(amount))
+                } else {
+                    format!("Move {} from {r} to {s}", format_inr(amount))
+                }
+            });
             Some(OpenTreat { claim_id: c.id.clone(), treat_id: c.treat_id.clone(), name, on: c.on, take_back_id: c.take_back_id.clone(), amount_paise: amount, move_text })
         })
         .collect();
-    TreatsOut { jar: plan.treat_jar.clone(), treats, open }
+    let jar = &plan.treat_jar;
+    TreatsOut {
+        available_paise: available(plan),
+        shortfall_paise: jar.shortfall,
+        earned_percent: jar.earned_units * 5,
+        filled_paise: jar.filled_now,
+        starts_on: t.since.filter(|s| *s > plan.period.start && t.setting_paise > 0).map(|s| s.to_string()),
+        next_period: plan.period.until.to_string(),
+        jar: jar.clone(), treats, open
+    }
 }
 
 #[cfg(test)]

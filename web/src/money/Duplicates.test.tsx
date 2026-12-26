@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 
 import type { DuplicatePair } from "@/services/generated";
-import { Emis } from "./cards/Emis";
+import { EmiForm } from "./cards/Emis";
 import { ToReview } from "./ToReview";
 
 const realFetch = globalThis.fetch;
@@ -88,8 +88,8 @@ test("one pair at a time: both are real, or the extra bank row goes on a second 
 });
 
 test("a save refused as entered twice says why once, and is saved only when both are real", async () => {
-  show(<Emis cardId="c1" emis={[]} />);
-  fireEvent.click(screen.getByRole("button", { name: "Add an EMI" }));
+  let done = 0;
+  show(<EmiForm cardId="c1" onDone={() => done++} />);
   for (const [field, value] of [["Name", "AC"], ["Each month (₹)", "3815"], ["Still owed (₹)", "11000"], ["Months left", "3"]] as const) fireEvent.change(screen.getByLabelText(field), { target: { value } });
   expect(screen.queryByRole("button", { name: "Both are real, save" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Add EMI" }));
@@ -99,8 +99,8 @@ test("a save refused as entered twice says why once, and is saved only when both
   await waitFor(() => expect(screen.queryByRole("button", { name: "Both are real, save" })).toBeNull());
   fireEvent.click(screen.getByRole("button", { name: "Add EMI" }));
   fireEvent.click(await screen.findByRole("button", { name: "Both are real, save" }));
-  // Saved: the form closes.
-  await screen.findByRole("button", { name: "Add an EMI" });
+  // Saved: the sheet is told to close.
+  await waitFor(() => expect(done).toBe(1));
   expect(posts.map((p) => p.anyway)).toEqual([null, null, "1"]);
   expect(posts[2]!.body).toEqual(posts[1]!.body);
   expect(posts[2]!.key).not.toBe(posts[1]!.key);

@@ -31,9 +31,9 @@ export default function MiddlePage() {
   if (!m.enabled) {
     return (
       <section className="middle grain" aria-labelledby="middle-h">
-        <h2 className="middle-h" id="middle-h">
+        <h1 className="middle-h" id="middle-h">
           Check in together
-        </h2>
+        </h1>
         <p className="middle-p">Check-ins aren’t available yet.</p>
       </section>
     );
@@ -86,9 +86,9 @@ function Middle({ m }: { m: MiddleView }) {
           d="M32 5.6a11 11 0 0 1 0 16.8 11 11 0 0 1 0-16.8z"
         />
       </svg>
-      <h2 className="middle-h" id="middle-h">
+      <h1 className="middle-h" id="middle-h">
         Check in together
-      </h2>
+      </h1>
       {m.both_in ? (
         <p className="middle-p">
           You've both told the jar how tonight feels. Use "Draw for both of us"

@@ -1,9 +1,10 @@
 //! The week's card spending (S4-R10, S4-R12) and the pay periods a week's rows fall in (S4-R9).
 //! Pure.
 //!
-//! Within a period, use the dated purchases and refunds for each card with activity.
-//! Only a card without ledger activity falls back to snapshot movements. A refund
-//! cannot create a negative week.
+//! Within a period, use the dated purchases and refunds for each card with a purchase in it.
+//! A card without one (no rows, or a refund alone) falls back to snapshot movements, which hold
+//! the refund already: the same choice as the month's (`CardEvidence::net`). A refund cannot
+//! create a negative week.
 
 use std::collections::BTreeMap;
 
@@ -47,15 +48,15 @@ pub fn card_days(cards: &[CardWeekIn], periods: &[(Date, Date)], week_start_day:
     for &(start, last) in periods {
         let mut raw: BTreeMap<Date, i64> = BTreeMap::new();
         for card in cards {
-            let mut has_rows = false;
-            for &(day, amount) in &card.charges {
-                if (start..=last).contains(&day) {
-                    has_rows = true;
+            let rows = || card.charges.iter().filter(|(day, _)| (start..=last).contains(day));
+            let bought = rows().any(|&(_, amount)| amount > 0);
+            if bought {
+                for &(day, amount) in rows() {
                     let value = raw.entry(day).or_default();
                     *value = value.saturating_add(amount);
                 }
             }
-            if has_rows || card.snaps.snaps.first().is_none_or(|s| s.date > last) { continue; }
+            if bought || card.snaps.snaps.first().is_none_or(|s| s.date > last) { continue; }
             let mut shown = 0;
             for day in card.snaps.snaps.iter().map(|s|s.date).filter(|d| (start..=last).contains(d)).chain([last]) {
                 let estimate = card.snaps.spent_on(start, day);

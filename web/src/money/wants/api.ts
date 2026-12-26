@@ -6,7 +6,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 
 import api from "@/services/api";
-import type { AffordAnswer, AffordApply, AffordBody, PaidFrom, TakeBackPreview, WantsDone, WantsOut } from "@/services/generated";
+import type { AffordAnswer, AffordApply, AffordBody, EnvelopeOut, PaidFrom, TakeBackPreview, WantsDone, WantsOut } from "@/services/generated";
 import { moneyKeys, useWrite } from "../api";
 
 export const wantsKey = moneyKeys.wants;
@@ -15,7 +15,7 @@ export const useWants = () => useQuery({ queryKey: wantsKey, queryFn: () => api.
 
 /** A want write through the Money place's `useWrite`, so its follow-up still runs once the sheet has gone. */
 function useWantWrite<T>(url: string) {
-  const w = useWrite<T, WantsDone>(url);
+  const w = useWrite<T, WantsDone>(url, [["goals"]]);
   return {
     isPending: w.isPending,
     error: w.error,
@@ -53,3 +53,11 @@ export const useTakeBackPreview = (goalId: string, amount: string) =>
 /** "Can I afford it?": a question, so it writes nothing (no key needed). */
 export const useAfford = () =>
   useMutation({ mutationFn: (body: AffordBody) => api.post<AffordAnswer>("/api/plan/afford", body).then((r) => r.data) });
+
+/** The ids in list order with `id` moved to `to` (an index in that order). */
+export function reordered(envelopes: EnvelopeOut[], id: string, to: number): string[] {
+  const ids = envelopes.map((e) => e.id).filter((x) => x !== id);
+  ids.splice(Math.max(0, Math.min(to, ids.length)), 0, id);
+  return ids;
+}
+

@@ -21,11 +21,16 @@ test("record a card's figures, see them owed and in the history; the base can't 
   await row.getByRole("link", { name: /Example Card/ }).click();
   await expect(page.getByRole("heading", { name: "Example Card", level: 1 })).toBeVisible();
   // A card with no figure yet: what it owed before joy tracked it, by default.
+  const figures = page.getByRole("button", { name: "Type in figures" });
+  const sheet = page.getByRole("dialog");
+  const saved = page.getByRole("status").filter({ hasText: "Saved" }).first();
+  await figures.click();
   await expect(page.getByLabel("This is what I owed before joy tracked the card")).toBeChecked();
   await page.getByLabel("Statement due").fill("5,000");
   await page.getByLabel("Outstanding").fill("7,500");
   await page.getByRole("button", { name: "Record" }).click();
-  await expect(page.getByRole("status")).toHaveText("Recorded.");
+  await expect(sheet).toHaveCount(0);
+  await expect(saved).toBeVisible();
 
   await page.getByRole("main").getByRole("link", { name: "Cards" }).click();
   await expect(row).toContainText("Owed ₹7,500.00");
@@ -33,13 +38,13 @@ test("record a card's figures, see them owed and in the history; the base can't 
   await expect(page.getByText("₹7,500.00 due across your cards")).toBeVisible();
 
   await row.getByRole("link", { name: /Example Card/ }).click();
+  await figures.click();
+  await expect(sheet.getByRole("button", { name: "Record" })).toBeVisible();
   await expect(page.getByLabel("This is what I owed before joy tracked the card")).toHaveCount(0);
-  // The form clears after a figure is recorded, so the statement due is typed again.
-  await page.getByRole("button", { name: "Type them in" }).click();
   await page.getByLabel("Statement due").fill("5,000");
   await page.getByLabel("Outstanding").fill("8,000");
   await page.getByRole("button", { name: "Record" }).click();
-  await expect(page.getByRole("status")).toHaveText("Recorded.");
+  await expect(sheet).toHaveCount(0);
 
   const history = page.getByRole("region", { name: "History" }).getByRole("listitem");
   await expect(history).toHaveCount(2);
@@ -56,11 +61,11 @@ test("record a card's figures, see them owed and in the history; the base can't 
   await expect(history).toHaveCount(2);
 
   // A figure typed so the server can't read it comes back as its message.
-  await page.getByRole("button", { name: "Type them in" }).click();
+  await figures.click();
   await page.getByLabel("Statement due").fill("5,000.123");
   await page.getByLabel("Outstanding").fill("8,000");
   await page.getByRole("button", { name: "Record" }).click();
-  await expect(page.getByRole("region", { name: "Record today's figures" }).getByRole("alert")).toHaveText("Statement due: That amount didn't look right.");
+  await expect(sheet.getByRole("alert")).toHaveText("Statement due: That amount didn't look right.");
   await expect(history).toHaveCount(2);
 
   await page.goto("/money");

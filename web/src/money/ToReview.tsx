@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 
 import { Panel, SectionHead, pillClass } from "@/components/ui/panel";
+import { habitKey } from "@/me/habitApi";
 import api from "@/services/api";
 import type { Plan } from "@/services/generated";
 import { cn } from "@/utils/cn";
@@ -24,7 +25,7 @@ const usePendingDates = () => useQuery({ queryKey: pendingKey, queryFn: () => ap
 
 /** "Did it happen?" for one kept date: yes counts it, no cancels it. */
 function HappenedAsk({ d }: { d: PendingDate }) {
-  const answer = useWrite<{ happened: "0" | "1" }>(`/api/dates/history/${d.id}/happened`, [pendingKey, ["joy"]]);
+  const answer = useWrite<{ happened: "0" | "1" }>(`/api/dates/history/${d.id}/happened`, [pendingKey, ["joy"], habitKey]);
   return (
     <Panel as="article" className="surface-enter flex flex-col gap-3">
       <p className="m-0 text-body-md font-semibold text-foreground">

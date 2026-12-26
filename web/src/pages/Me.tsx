@@ -16,7 +16,7 @@ import "@/joy/styles/index.css";
 import "@/joy/styles/app.css";
 
 /**
- * Me, Settings (`/me`): the Claude connector's tokens, the bank-texts key, the Dates settings cards
+ * Me, Settings (`/me/settings`): the Claude connector's tokens, the bank-texts key, the Dates settings cards
  * (your partner and settling up) and signing out. The rest of Me is its tabs (layout/places.ts).
  */
 /** Every setting as one row: what it is, then its page when tapped. One is open at a time. */
@@ -72,7 +72,7 @@ export default function MePage() {
                   <span className="text-label-md text-foreground">{x.label}</span>
                   <span className="text-body-sm text-muted-foreground">{x.says}</span>
                 </span>
-                <ChevronDown aria-hidden className={cn("h-4 w-4 shrink-0 text-muted-foreground", on && "rotate-180")} />
+                <ChevronDown aria-hidden className={cn("h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-180 ease-state", on && "rotate-180")} />
               </button>
               <div id={id} hidden={!on} className="px-4 pb-4 md:px-6 md:pb-6">
                 {on && x.body}

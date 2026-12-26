@@ -69,11 +69,16 @@ pub struct Budget {
     #[serde(skip)]
     #[ts(skip)]
     pub treat_paise: i64,
+    /// Of `treat_paise`, what the jar has already given out (`treat_jar::committed`): the jar's before
+    /// any goal's, however the goals changed since.
+    #[serde(skip)]
+    #[ts(skip)]
+    pub treat_committed_paise: i64,
     /// Of `personal`, the "Treat from the jar" term (F-I2: the week's share leaves it out).
     #[serde(skip)]
     #[ts(skip)]
     pub treat_back_paise: i64,
-    /// Where the jar fills in a move: before `goals[treat_fill_at]` (S4-11, F-C4).
+    /// Where the rest of the jar's line fills in a move: before `goals[treat_fill_at]` (S4-11, F-C4).
     #[serde(skip)]
     #[ts(skip)]
     pub treat_fill_at: usize,
@@ -155,7 +160,8 @@ pub fn budget(input: &PlanInput, month: i32) -> Budget {
     let period_start = Period::of(input.today, &input.incomes).start;
     let treat_budget = super::treat_jar::budget_for(input, period_start);
     let (reserved, treat_fill_at) = if treat_budget > 0 { super::treat_jar::reserved(&input.goals, rest_savings, input.today) } else { (0, 0) };
-    let treat = super::treat_jar::treat_line(treat_budget, rest_savings, reserved);
+    let committed = super::treat_jar::committed(input, period_start).min(rest_savings);
+    let treat = super::treat_jar::treat_line(treat_budget, rest_savings, reserved).max(committed);
     // Money that came in this pay period, said what it was (S7-T13): saved, it joins the rest of
     // savings (after the treat line, which it never changes), so the goals take it by priority and
     // it moves with the savings; to spend, it joins the personal allowance.
@@ -225,6 +231,7 @@ pub fn budget(input: &PlanInput, month: i32) -> Budget {
         savings_split,
         personal,
         treat_paise: treat,
+        treat_committed_paise: committed,
         treat_back_paise: treat_back,
         treat_fill_at,
         money_in_saved_paise: money_in_saved,

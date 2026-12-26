@@ -1,5 +1,6 @@
 // The jar's API calls. They use the shared request helpers in ../api.ts (bearer token, 401 -> /auth),
 // so nothing here knows about tokens.
+import type { BudgetView } from "@/services/generated";
 import { get, post } from "../api";
 import type { RegularCardData } from "../regulars/api";
 import type { PickForm } from "./form";
@@ -15,17 +16,6 @@ export interface Slip {
   title: string;
   setting: string;
   outdoor: boolean;
-}
-
-export interface BudgetView {
-  spent: string;
-  budget: string;
-  budget_raw: string;
-  pct: number;
-  over: boolean;
-  /** What is left of this month's budget ("₹15,370"); empty when none is set. */
-  left: string;
-  carry_note: string;
 }
 
 export interface StepView {

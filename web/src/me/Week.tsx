@@ -1,8 +1,10 @@
+import { Retry } from "@/components/ui/retry";
 import { CardsSkeleton } from "@/components/ui/skeleton";
 import { PageTitle } from "@/components/ui/page-title";
 import { Panel, SectionHead, pillClass } from "@/components/ui/panel";
 import { inr } from "@/money/format";
 import { useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 
 import { AskForm } from "@/components/ui/ask-form";
 import { Input } from "@/components/ui/input";
@@ -10,6 +12,7 @@ import { MoneyInput } from "@/components/ui/money-input";
 import type { DayView, WeekSettingsOut, WeekView } from "@/services/generated";
 import { cn } from "@/utils/cn";
 import { paiseToInput } from "@/utils/money";
+import { CheckMark } from "@/motion/CheckMark";
 import { HabitYear } from "./HabitYear";
 import { useFood, useTargets, useTick, useWeek, useWeekSettings } from "./goodWeek";
 
@@ -42,9 +45,9 @@ function Tick({ d, habit, label }: { d: DayView; habit: "gym" | "healthy"; label
       aria-pressed={done}
       disabled={tick.isPending}
       onClick={() => tick.submit({ day: d.day, habit, done: !done })}
-      className={cn("inline-flex h-11 w-11 items-center justify-center rounded-pill border border-foreground text-label-sm transition-colors duration-180 ease-state", done ? "bg-foreground text-background" : "bg-card text-foreground")}
+      className={cn("joy-tap inline-flex h-11 w-11 items-center justify-center rounded-pill border border-foreground text-label-sm transition-colors duration-180 ease-state", done ? "bg-foreground text-background" : "bg-card text-foreground")}
     >
-      {mark}
+      <CheckMark done={done}>{d[habit] === false ? "–" : ""}</CheckMark>
     </button>
   );
 }
@@ -104,7 +107,7 @@ function TargetsForm({ now }: { now: WeekSettingsOut }) {
   };
   return (
     <Panel as="div" className="flex flex-col gap-3">
-      <SectionHead as="h3" title="Targets" note="A good week meets two of three" />
+      <SectionHead as="h3" title="Targets" note="All three make a good week" />
       <p className="m-0 text-body-md text-foreground">
         Gym {now.gym_days} days · healthy {now.healthy_days} days · eating out {now.eating_out_cap_paise == null ? "no limit" : `up to ${inr(now.eating_out_cap_paise)} a month`}
       </p>
@@ -144,7 +147,7 @@ export function Week() {
   const food = useFood();
   const settings = useWeekSettings();
   const w = week.data;
-  if (!w) return week.isPending ? <CardsSkeleton label="Loading your week" /> : null;
+  if (!w) return week.isPending ? <CardsSkeleton label="Loading your week" /> : <Retry message="Couldn't load your week." onRetry={() => void week.refetch()} />;
   return (
     <section aria-label="This week" className="flex flex-col gap-4">
       <PageTitle title="Good weeks" sub={`${w.run} in a row · best ${w.best_run}`} />
@@ -164,6 +167,9 @@ export function Week() {
       {w.ended && <p className="m-0 text-body-md text-foreground">{w.ended}</p>}
       {w.cap && <p className="m-0 text-body-sm text-muted-foreground">{w.cap}</p>}
       <WeekRows title="This week" w={w.this} />
+      <Link to="/me/treats" className="flex min-h-11 items-center text-body-sm underline underline-offset-4">
+        One, two or three targets earn 5%, 15% or 25% of the treat budget after a gym or healthy check-in. Open Treats
+      </Link>
       <WeekRows title="Last week" w={w.last} />
       <HabitYear />
       {settings.data && <TargetsForm key={JSON.stringify(settings.data)} now={settings.data} />}

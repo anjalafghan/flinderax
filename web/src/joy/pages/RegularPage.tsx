@@ -25,7 +25,6 @@ export default function RegularPage() {
     retry: false,
   });
   const navigate = useNavigate();
-  const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [stopErr, setStopErr] = useState("");
   const stopping = useBusy();
@@ -118,36 +117,6 @@ export default function RegularPage() {
         </div>
       </header>
 
-      {!editing && (
-        <PastNight regularId={v.regular_id} usualRaw={v.usual_raw} />
-      )}
-
-      {editing ? (
-        <EditRegular regular={v} onDone={() => setEditing(false)} />
-      ) : (
-        <div className="rs-actions">
-          <button
-            type="button"
-            className="btn"
-            onClick={() => setEditing(true)}
-          >
-            Edit
-          </button>
-          <button
-            type="button"
-            className="btn"
-            disabled={stopping.busy}
-            onClick={() =>
-              window.confirm(
-                "Forget every night you skipped here? Those days will be open again.",
-              ) && forgetSkips()
-            }
-          >
-            Reset: forget skipped nights
-          </button>
-        </div>
-      )}
-
       {v.stamps.length === 0 ? (
         <p className="rs-empty">
           Nothing stamped yet. On {v.days} the jar page asks if we went.
@@ -208,6 +177,23 @@ export default function RegularPage() {
           ))}
         </ul>
       )}
+
+      <div className="rs-forms">
+        <PastNight regularId={v.regular_id} usualRaw={v.usual_raw} />
+        <EditRegular key={v.regular_id} regular={v} />
+      </div>
+      <button
+        type="button"
+        className="btn"
+        disabled={stopping.busy}
+        onClick={() =>
+          window.confirm(
+            "Forget every night you skipped here? Those days will be open again.",
+          ) && forgetSkips()
+        }
+      >
+        Reset: forget skipped nights
+      </button>
 
       <section className="rs-stop" aria-labelledby="stop-h">
         <h2 id="stop-h" className="reg-h">

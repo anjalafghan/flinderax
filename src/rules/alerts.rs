@@ -232,19 +232,6 @@ fn find_merchant(text: &str, direction: Direction) -> Option<String> {
     None
 }
 
-/// The masked account or card digits a text prints ("A/c XX7314", "**4821").
-pub fn masked_digits(text: &str) -> Vec<String> {
-    regex!(r"(?i)(?:x+|\*+)(\d{3,4})\b").captures_iter(text).map(|c| c[1].to_string()).collect()
-}
-
-/// A payee that is a business, not a person who could owe you: "PRIYA DESIGN STUDIO", "ACME PVT LTD".
-pub fn is_business_name(name: &str) -> bool {
-    // Only words a person's name never carries: not "bank" or "payment" (a UPI payer string can
-    // carry its bank's name), not "india", "global", "trust" or "co" (except as "& Co").
-    regex!(r"(?i)\b(pvt|private\s+limited|ltd|limited|llp|inc|corp(oration)?|company|studios?|solutions|services|technologies|enterprises?|traders|trading|agency|consult(ing|ants)|designs?|labs|ventures|industries|software|infotech|associates|foundation|retail|insurance)\b|&\s*co\b")
-        .is_match(name)
-}
-
 /// The bank a text names, for counting the texts the parser can't read by bank (the phone sends
 /// only the text, not its sender). "Other" when it names none of these.
 pub fn bank_named(text: &str) -> &'static str {
@@ -520,18 +507,6 @@ mod tests {
 
     use super::*;
     use time::macros::date;
-
-    #[test]
-    fn business_names_are_not_people() {
-        assert!(is_business_name("PRIYA DESIGN STUDIO"));
-        assert!(is_business_name("Acme Pvt Ltd"));
-        assert!(!is_business_name("RHEA KAPOOR"));
-        assert!(!is_business_name("KARAN MEHTA"));
-        assert!(is_business_name("SHARMA & CO"));
-        assert!(!is_business_name("RAHUL SHARMA HDFC BANK"));
-        assert!(!is_business_name("UPI PAYMENT RAHUL"));
-        assert!(!is_business_name("JOY INDIA"));
-    }
 
     /// The old, quadratic version: the reference the fast one must agree with.
     fn truncated_match_slow(norm: &str, pat: &str) -> bool {

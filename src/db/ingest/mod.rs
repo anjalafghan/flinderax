@@ -4,6 +4,8 @@
 //! What the ingest writes takes a connection (`&mut SqliteConnection`, or any executor for one
 //! statement), so one text is stored in one transaction. "Now" is the app's clock, passed in.
 
+use std::collections::HashMap;
+
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use rand::RngCore;
 use sha2::{Digest, Sha256};
@@ -15,7 +17,7 @@ use crate::{
         alerts::{Alert, EmiBooking, PayeeRule},
         classify::Rail,
         money::{
-            account::Account,
+            account::{Account, Kind},
             questions::{cred_pairs, top_up_debit, CRED_DAYS, TOP_UP_DAYS},
         },
     },
@@ -282,32 +284,53 @@ pub async fn file_cred_pairs(db: &mut SqliteConnection, user_id: &str, first: Da
 /// move of your own money, so the debit is filed `transfer` (not spending) like the credit. Worked
 /// out for each newly read row (`txn_ids`, whichever half came first) by `questions::top_up_debit`,
 /// over the rows around its day; rows a move, tap or CRED pair holds, and rows set by hand, are
-/// never taken. How many it re-filed.
+/// never taken. How many it re-filed. Without a wallet there is nothing to top up.
 pub async fn file_top_ups(db: &mut SqliteConnection, user_id: &str, txn_ids: &[String]) -> sqlx::Result<u64> {
-    let near = Duration::days(TOP_UP_DAYS);
-    let moved = crate::db::money::answers::move_txns(&mut *db, user_id).await?;
+    let kinds: Vec<(String, String, bool)> = sqlx::query_as("SELECT kind, role, locked FROM accounts WHERE user_id = ?").bind(user_id).fetch_all(&mut *db).await?;
+    if !kinds.iter().any(|(kind, role, locked)| Account::from_columns(kind, role, *locked, None).kind == Kind::Wallet) {
+        return Ok(0);
+    }
+    let around = Duration::days(2 * TOP_UP_DAYS);
+    let days: HashMap<String, Date> = sqlx::query_as::<_, (String, String)>("SELECT txn_id, occurred_on FROM transactions WHERE user_id = ? AND txn_id IN (SELECT value FROM json_each(?))")
+        .bind(user_id)
+        .bind(serde_json::json!(txn_ids).to_string())
+        .fetch_all(&mut *db)
+        .await?
+        .into_iter()
+        .filter_map(|(id, on)| Some((id, crate::rules::dates::parse_ymd_prefix(&on)?)))
+        .collect();
+    let (Some(first), Some(last)) = (days.values().min().copied(), days.values().max().copied()) else { return Ok(0) };
+    // Read once for every row; each is then worked out over its own days alone.
+    let mut ledger = crate::db::money::answers::load_ledger(&mut *db, user_id, first - around, last + around).await?;
+    let mut held = crate::db::money::answers::move_txns(&mut *db, user_id).await?;
+    held.extend(
+        sqlx::query_scalar::<_, String>("SELECT txn_id FROM transactions WHERE user_id = ? AND category_locked = 1 AND occurred_on >= ? AND occurred_on <= ?")
+            .bind(user_id)
+            .bind((first - around).to_string())
+            .bind((last + around).to_string())
+            .fetch_all(&mut *db)
+            .await?,
+    );
     let mut filed = 0;
     for txn_id in txn_ids {
-        let on: Option<String> = sqlx::query_scalar("SELECT occurred_on FROM transactions WHERE txn_id = ? AND user_id = ?").bind(txn_id).bind(user_id).fetch_optional(&mut *db).await?;
-        let Some(on) = on.as_deref().and_then(crate::rules::dates::parse_ymd_prefix) else { continue };
-        let (from, to) = (on - near - near, on + near + near);
-        let ledger = crate::db::money::answers::load_ledger(&mut *db, user_id, from, to).await?;
-        let mut taken = moved.clone();
-        taken.extend(cred_pairs(&ledger).into_iter().flat_map(|(c, d)| [c, d]));
-        let locked: Vec<String> = sqlx::query_scalar("SELECT txn_id FROM transactions WHERE user_id = ? AND category_locked = 1 AND occurred_on >= ? AND occurred_on <= ?")
-            .bind(user_id)
-            .bind(from.to_string())
-            .bind(to.to_string())
-            .fetch_all(&mut *db)
-            .await?;
-        taken.extend(locked);
-        let Some(debit) = top_up_debit(&ledger, txn_id, &taken) else { continue };
+        let Some(&on) = days.get(txn_id) else { continue };
+        // In day order.
+        let from = ledger.partition_point(|r| r.on < on - around);
+        let to = ledger.partition_point(|r| r.on <= on + around);
+        let near = &ledger[from..to];
+        let mut taken = held.clone();
+        taken.extend(cred_pairs(near).into_iter().flat_map(|(c, d)| [c, d]));
+        let Some(debit) = top_up_debit(near, txn_id, &taken) else { continue };
         filed += sqlx::query("UPDATE transactions SET category = 'transfer' WHERE txn_id = ? AND user_id = ? AND category_locked = 0")
             .bind(&debit)
             .bind(user_id)
             .execute(&mut *db)
             .await?
             .rows_affected();
+        // The rows after it see it filed.
+        if let Some(r) = ledger.iter_mut().find(|r| r.txn_id == debit) {
+            r.category = "transfer".into();
+        }
     }
     Ok(filed)
 }

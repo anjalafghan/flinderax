@@ -313,6 +313,9 @@ pub(crate) async fn load_input_with(conn: &mut SqliteConnection, user_id: &str, 
         }
     }
     treats::last_period(conn, user_id, &mut input, offset_minutes).await?;
+    if with_week {
+        input.treat.already_left = tap_links::already_left(conn, user_id, &input, offset_minutes).await?;
+    }
     for (card_id, on, amount) in cards::bought_on_cards(conn, user_id).await? {
         if let Some(c) = input.cards.iter_mut().find(|c| c.card_id == card_id) {
             c.bought.push((on, amount));

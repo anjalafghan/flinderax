@@ -827,6 +827,34 @@ async fn a_photo_has_a_small_copy_for_lists_that_goes_with_it() {
 
 // ── a kept date linked to the bank debit that paid for it (P2) ────────────
 
+/// The lists used by Add or update must not identify a surprise, even via a linked payment.
+#[tokio::test]
+async fn add_or_update_keeps_a_surprise_and_its_payment_private() {
+    let t = setup().await;
+    let (planner, partner, couple) = t.couple().await;
+    let hid = t.keep(&couple, &planner, PLAY, true).await;
+    let day = t.text("SELECT date('now', '+330 minutes')").await;
+    let tickets = t.manual_txn(&planner, &day, "debit", 123_050, "Starlight tickets", "food").await;
+    t.manual_txn(&partner, &day, "debit", 5_000, "Garden tea", "food").await;
+    let linked = t.post(&format!("/api/dates/history/{hid}/link"), &planner, json!({"txn_id": tickets})).await;
+    assert_eq!(linked.status, StatusCode::OK, "{}", linked.text);
+    let month = format!("/api/ingest/transactions?month={}", &day[..7]);
+    let payments = t.get(&month, &partner).await;
+    let slips = t.get("/api/dates/slips", &partner).await;
+    let kept = t.get("/api/dates/kept", &partner).await;
+    assert!(payments.text.contains("Garden tea"));
+    assert!(slips.text.contains(COOK));
+    for (path, r) in [("transactions", payments), ("slips", slips), ("kept", kept)] {
+        assert_eq!(r.status, StatusCode::OK, "{path}: {}", r.text);
+        assert!(!r.text.contains(PLAY) && !r.text.contains("Starlight tickets"), "{path} revealed the surprise");
+    }
+    let card = t.item(&partner, hid).await;
+    assert_eq!(card["sealed"], true);
+    assert_eq!(card["title"], "");
+    assert_eq!(card["linked_txns"], json!([]));
+    assert_eq!(t.item(&planner, hid).await["linked_txns"][0]["txn_id"], tickets);
+}
+
 #[tokio::test]
 async fn a_kept_date_can_be_linked_to_the_transaction_that_paid_for_it() {
     let t = setup().await;

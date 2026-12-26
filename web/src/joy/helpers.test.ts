@@ -8,7 +8,6 @@ import {
   toPayload,
 } from "./form";
 import { rupees, standing } from "./money";
-import { daysLeftInMonth, nudgeFor } from "./nudge";
 import { mapGoTo, pageKey } from "./paths";
 import { quickPick, toLocalInput } from "./plan";
 import { ANY, filterGroups, matches, moods, type Narrow } from "./slips";
@@ -103,31 +102,6 @@ describe("undo timer", () => {
     advance(UNDO_MS * 2);
     expect(expired).toBe(0);
     expect(t.done).toBe(true);
-  });
-});
-
-describe("nudge maths", () => {
-  test("nothing under 80%, or without a budget", () => {
-    expect(nudgeFor(2000000, 1500000, 9)).toBeNull();
-    expect(nudgeFor(null, 100, 9)).toBeNull();
-    expect(nudgeFor(0, 100, 9)).toBeNull();
-  });
-  test("85% with 9 days left", () => {
-    const n = nudgeFor(2000000, 1700000, 9);
-    expect(n?.text).toBe(
-      "Dates at 85% with 9 days left: keep the next 2 dates under ₹1,500 each",
-    );
-  });
-  test("one date near the end, and over budget", () => {
-    expect(nudgeFor(2000000, 1700000, 4)?.text).toBe(
-      "Dates at 85% with 4 days left: keep the next date under ₹3,000",
-    );
-    expect(nudgeFor(2000000, 2200000, 1)?.text).toContain("1 day left");
-    expect(nudgeFor(2000000, 2200000, 5)?.perDatePaise).toBe(0);
-  });
-  test("days left counts today", () => {
-    expect(daysLeftInMonth(new Date(2026, 10, 30))).toBe(1);
-    expect(daysLeftInMonth(new Date(2026, 10, 1))).toBe(30);
   });
 });
 

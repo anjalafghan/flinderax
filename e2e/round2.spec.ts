@@ -91,8 +91,7 @@ test("Money and its pages fit a phone: Accounts, Budget, Fixed payments, Goals, 
   await expectNoSidewaysScroll(page, "Budget");
   await expectTapTargets(page, "Budget");
 
-  await page.getByRole("link", { name: "Fixed payments" }).click();
-  await expect(page.getByRole("heading", { name: "Fixed payments", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Fixed payments", level: 2, exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Rent" })).toBeVisible();
   await expectNoSidewaysScroll(page, "Fixed payments");
   await expectTapTargets(page, "Fixed payments");
@@ -103,7 +102,7 @@ test("Money and its pages fit a phone: Accounts, Budget, Fixed payments, Goals, 
   await expectTapTargets(page, "Fixed payments form");
 
   await page.goto("/money/goals");
-  await expect(page.getByRole("heading", { name: "Goals", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Goals", level: 2, exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Backup" }).first()).toBeVisible();
   await expectNoSidewaysScroll(page, "Goals");
   await expectTapTargets(page, "Goals");
@@ -112,10 +111,25 @@ test("Money and its pages fit a phone: Accounts, Budget, Fixed payments, Goals, 
   await expectTapTargets(page, "Goals form");
 
   await page.goto("/money/plan");
-  await expect(page.getByRole("heading", { name: "Pay and settings", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Pay and settings", level: 2, exact: true })).toBeVisible();
   await expect(page.getByText("Salary").first()).toBeVisible();
   await expectNoSidewaysScroll(page, "Pay and settings");
   await expectTapTargets(page, "Pay and settings");
+});
+
+test("old budget addresses take you to the corresponding section, including an old fragment", async ({ page }) => {
+  await setUp(page);
+  for (const [address, section, heading] of [
+    ["goals", "goals", "Goals"],
+    ["fixed", "bills", "Bills and fixed payments"],
+    ["fixed#old-payment", "bills", "Bills and fixed payments"],
+    ["plan", "pay", "Pay and settings"],
+  ] as const) {
+    await page.goto(`/money/${address}`);
+    await expect(page).toHaveURL(new RegExp(`/money/budget#${section}$`));
+    await expect(page.getByRole("button", { name: "Edit Salary" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: heading, exact: true })).toBeInViewport({ ratio: 1 });
+  }
 });
 
 test("a fixed payment added and edited shows in Today's Needs line", async ({ page }) => {
@@ -129,7 +143,6 @@ test("a fixed payment added and edited shows in Today's Needs line", async ({ pa
   const d = istDay();
   const day = String(d <= 28 ? d + 1 : d === 29 ? 30 : 5);
   await page.goto("/money/budget");
-  await page.getByRole("link", { name: "Fixed payments" }).click();
   await page.getByRole("button", { name: "Add a fixed payment" }).first().click();
   const add = page.getByRole("form", { name: "Add a fixed payment" });
   await add.getByLabel("Name").fill("Gym");
@@ -146,7 +159,6 @@ test("a fixed payment added and edited shows in Today's Needs line", async ({ pa
   await page.goto("/money/fixed");
   const gym = page.getByRole("listitem").filter({ hasText: "Gym" });
   await gym.getByRole("button", { name: "Change Gym" }).click();
-  await gym.getByRole("button", { name: "Edit" }).click();
   const form = page.getByRole("form", { name: "Edit Gym" });
   await form.getByLabel("Amount (₹)").fill("2,000");
   await form.getByRole("button", { name: "Save" }).click();
@@ -186,8 +198,10 @@ test("an HDFC row is re-filed as a date from its picker; Transactions fits a pho
   const row = page.getByRole("list", { name: "Transactions" }).getByRole("listitem", { name: /cafe zed/i });
   await expect(row).toBeVisible();
   // The five pots and the category chips under Just spending, behind the row's category.
-  await row.getByRole("button", { name: /^Category for / }).click();
-  const pots = row.getByRole("group", { name: /What was it\?/ });
+  const cell = row.getByRole("button", { name: /^cafe zed,/i });
+  const sheet = page.getByRole("dialog");
+  await cell.click();
+  const pots = sheet.getByRole("group", { name: /What was it\?/ });
   for (const name of ["Just spending", "A date", "A goal", "A bill or fixed payment", "Saved or invested"]) await expect(pots.getByRole("button", { name })).toBeVisible();
   await expectNoSidewaysScroll(page, "Transactions");
   await expectTapTargets(page, "Transactions");
@@ -198,11 +212,10 @@ test("an HDFC row is re-filed as a date from its picker; Transactions fits a pho
   ]);
   expect(filed.ok(), await filed.text()).toBe(true);
   // Filed, and locked as filed by hand; the server has it as Dates.
-  const filedAs = row.getByRole("button", { name: /^Category for .*: Dates$/ });
-  // The label changes at once and the row closes when the save lands: open it only after that.
-  await expect(filedAs).toHaveAttribute("aria-expanded", "false");
-  await filedAs.click();
-  await expect(row.getByRole("img", { name: "Category fixed by hand" })).toBeVisible();
+  await expect(sheet).toHaveCount(0);
+  await expect(cell).toHaveAccessibleName(/, Dates$/);
+  await cell.click();
+  await expect(sheet.getByRole("img", { name: "Category fixed by hand" })).toBeVisible();
   const month = new Intl.DateTimeFormat("en-CA", { timeZone: IST, year: "numeric", month: "2-digit" }).format(new Date()).slice(0, 7);
   const rows = (await (await page.request.get(`/api/ingest/transactions?month=${month}`)).json()) as { merchant: string | null; note: string | null; category: string }[];
   const cafe = rows.find((r) => /cafe zed/i.test(`${r.merchant ?? ""} ${r.note ?? ""}`));

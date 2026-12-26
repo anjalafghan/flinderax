@@ -1,10 +1,12 @@
 // The pages at the front of the year book: our months in hearts, what kind of nights, what it cost, the best one.
+import { useRef } from "react";
 import { Link } from "react-router-dom";
 
 import { printOf } from "../photo";
 import type { YearView } from "./api";
 import { DuskArt } from "./BestPhoto";
 import { useBook } from "./book/open";
+import { useRest } from "./useRest";
 import { under } from "./warm";
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
@@ -287,11 +289,13 @@ export function Cost({ v }: { v: YearView }) {
 }
 
 export function BestNight({ v, onOpen }: { v: YearView; onOpen: (list: YearView["photos"]) => void }) {
+  const ref = useRef<HTMLElement>(null);
+  useRest(ref);
   const best = v.best;
   if (!best) return null;
   const photos = v.photos.filter((p) => p.date_id === best.date_id);
   return (
-    <section className="y-sec y-best" aria-labelledby="y-best-h">
+    <section ref={ref} className="y-sec y-best" aria-labelledby="y-best-h">
       <div className="y-print-wrap">
         <div className="y-sway">
           <span
@@ -405,15 +409,19 @@ export function BestNight({ v, onOpen }: { v: YearView; onOpen: (list: YearView[
 }
 
 /** The little drawings at the foot of a page. */
-export const Doodles = ({ heart = false }: { heart?: boolean }) => (
-  <div className="y-doodles" aria-hidden="true">
-    <svg className="y-doodle-sparkle">
-      <use href="#y-sparkle" />
-    </svg>
-    {heart && (
-      <svg className="y-doodle-heart y-beat">
-        <use href="#y-heart" />
+export function Doodles({ heart = false }: { heart?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useRest(ref);
+  return (
+    <div ref={ref} className="y-doodles" aria-hidden="true">
+      <svg className="y-doodle-sparkle">
+        <use href="#y-sparkle" />
       </svg>
-    )}
-  </div>
-);
+      {heart && (
+        <svg className="y-doodle-heart y-beat">
+          <use href="#y-heart" />
+        </svg>
+      )}
+    </div>
+  );
+}

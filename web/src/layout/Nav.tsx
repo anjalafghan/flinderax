@@ -1,3 +1,4 @@
+import { AddButton } from "@/add/AddButton";
 import { Link, useLocation } from "react-router-dom";
 import { Heart, Plus, type LucideIcon } from "lucide-react";
 
@@ -39,7 +40,7 @@ function RailLink({
       viewTransition
       aria-current={on ? "page" : undefined}
       className={cn(
-        "flex items-center justify-between gap-3 rounded-pill no-underline transition-colors duration-180 ease-state",
+        "flex min-h-11 items-center justify-between gap-3 rounded-pill no-underline transition-colors duration-180 ease-state",
         nested ? cn("px-3.5", on ? "py-2 text-label-md" : "py-1.5 text-body-sm") : "px-4 py-2.5 text-label-md",
         on ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-raised hover:text-foreground",
       )}
@@ -91,6 +92,7 @@ function Sidebar() {
           </Link>
           <ModeToggle className="-mr-2 h-11 w-11 text-muted-foreground hover:text-foreground" />
         </div>
+        <AddButton place="side" />
         <nav aria-label="Main" className="-mx-1 flex flex-col gap-2 overflow-y-auto px-1">
           {PLACES.map((p) => {
             const open = current?.to === p.to;
@@ -193,7 +195,7 @@ export function Nav() {
           <p className="m-0 truncate font-display text-page-title">{placeLabel(pathname)}</p>
         </header>
       )}
-      <header className="phone-bar sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-separator bg-sidebar px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] lg:hidden">
+      <header className="phone-bar sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-separator bg-sidebar px-4 pb-1.5 pt-[calc(0.375rem+env(safe-area-inset-top))] lg:hidden">
         <Link to="/" className="inline-flex min-h-11 min-w-0 items-center gap-2.5 no-underline" aria-label="joy, today">
           <span aria-hidden className="joy-wordmark" />
           <span className="truncate text-body-sm text-muted-foreground">· {todayLabel(false)}</span>
@@ -212,8 +214,9 @@ export function TabBar() {
   return (
     <nav
       aria-label="Main"
-      className="tab-bar fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 gap-0.5 border-t border-separator bg-sidebar px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 lg:hidden"
+      className="tab-bar fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 gap-0.5 border-t border-separator bg-sidebar px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 lg:hidden"
     >
+      <AddButton place="bar" />
       {PLACES.map((p) => {
         const active = current?.to === p.to;
         return (
@@ -225,7 +228,7 @@ export function TabBar() {
             onTouchStart={p.to === "/joy" ? preloadDates : undefined}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "flex flex-col items-center justify-center gap-0.5 rounded-input py-1 text-label-sm no-underline transition-colors duration-180 ease-state",
+              "flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-input py-1 text-label-sm no-underline transition-colors duration-180 ease-state",
               active ? cn("bg-raised", p.tint) : "text-muted-foreground",
             )}
           >

@@ -15,6 +15,8 @@ pub mod reminders;
 pub mod review;
 pub mod tokens;
 pub mod users;
+pub mod habits;
+pub mod practice;
 pub mod week;
 
 /// WAL so reads never wait on the writer; `foreign_keys` ON, which the schema's `ON DELETE

@@ -37,12 +37,15 @@ test("a hand-typed cash payment: added, re-filed as Dates, deleted", async ({ pa
   const list = page.getByRole("list", { name: "Transactions" });
   const tea = list.getByRole("listitem", { name: "Tea stall" });
   await expect(list.getByRole("listitem").first()).toHaveAttribute("aria-label", "Tea stall");
-  // The category is the row's one control: it opens the rest.
-  const cell = tea.getByRole("button", { name: /^Category for Tea stall/ });
+  // The whole row is one button: it opens the payment's form in a sheet.
+  const cell = tea.getByRole("button", { name: /^Tea stall,/ });
+  const sheet = page.getByRole("dialog");
+  const close = () => sheet.getByRole("button", { name: "Close" }).click();
   await cell.click();
-  await expect(tea.getByText("By hand")).toBeVisible();
-  await expect(tea.getByText("−₹120")).toBeVisible();
-  await expect(tea.getByRole("img", { name: "Category fixed by hand" })).toBeVisible();
+  await expect(sheet.getByText("By hand")).toBeVisible();
+  await expect(sheet.getByText("−₹120")).toBeVisible();
+  await expect(sheet.getByRole("img", { name: "Category fixed by hand" })).toBeVisible();
+  await close();
   await expect.poll(wallet).toBe(88_000);
 
   await page.getByRole("button", { name: "Uncategorised" }).click();
@@ -51,20 +54,20 @@ test("a hand-typed cash payment: added, re-filed as Dates, deleted", async ({ pa
 
   await page.getByRole("button", { name: "All" }).click();
   await cell.click();
-  await tea.getByRole("combobox", { name: "Category for Tea stall" }).selectOption("dates");
+  await sheet.getByRole("combobox", { name: "Category" }).selectOption("dates");
+  await sheet.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(sheet).toHaveCount(0);
   await page.getByRole("button", { name: "Dates", exact: true }).click();
-  await expect(tea.getByRole("button", { name: "Category for Tea stall: Dates" })).toBeVisible();
-  await cell.click();
-  await expect(tea.getByRole("img", { name: "Category fixed by hand" })).toBeVisible();
+  await expect(cell).toHaveAccessibleName("Tea stall, ₹120, Dates");
   // The re-file reached the server: a reload still files it as Dates.
   await page.reload();
   await page.getByRole("button", { name: "Dates", exact: true }).click();
-  await expect(tea.getByRole("button", { name: "Category for Tea stall: Dates" })).toBeVisible();
+  await expect(cell).toHaveAccessibleName("Tea stall, ₹120, Dates");
   await cell.click();
 
-  await tea.getByRole("button", { name: "Delete" }).click();
-  await expect(tea.getByText("Delete this transaction? Its balance change goes too.")).toBeVisible();
-  await tea.getByRole("button", { name: "Yes, delete" }).click();
+  await sheet.getByRole("button", { name: "Delete" }).click();
+  await sheet.getByRole("button", { name: "Delete? Its balance change goes too" }).click();
+  await expect(sheet).toHaveCount(0);
   await expect(tea).toHaveCount(0);
   await expect.poll(wallet).toBe(100_000);
 });

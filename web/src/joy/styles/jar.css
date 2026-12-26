@@ -1205,7 +1205,7 @@
     margin-top: 4px;
   }
   .closeout-err {
-    color: var(--stamp);
+    color: hsl(var(--accent-red));
     font-size: var(--step--1);
   }
   .slip-budget {
@@ -1249,12 +1249,6 @@
     font-size: var(--step--1);
     color: var(--ink-soft);
   }
-  .k-link > summary {
-    box-sizing: border-box;
-    min-height: 44px;
-    padding-block: 12px;
-    cursor: pointer;
-  }
   .k-link-list {
     list-style: none;
     margin: 8px 0 0;
@@ -1273,6 +1267,7 @@
     overflow-wrap: anywhere;
   }
   .k-link-list .btn-why {
+    min-height: 44px;
     flex: none;
     white-space: nowrap;
   }
@@ -1377,7 +1372,7 @@
   .when-err {
     margin: 0;
     font-size: var(--step--1);
-    color: var(--stamp);
+    color: hsl(var(--accent-red));
   }
   .when-err:empty {
     display: none;
@@ -1566,7 +1561,7 @@
     font-size: var(--step--1);
   }
   .middle-ask a {
-    color: var(--stamp);
+    color: var(--stamp-word);
     text-underline-offset: 3px;
   }
   .middle-form-wrap {
@@ -1674,7 +1669,7 @@
     margin: 2px 0 4px;
     font-family: var(--font-hand);
     font-size: 1.2rem;
-    color: var(--stamp);
+    color: var(--stamp-word);
   }
   .middle-line svg {
     width: 30px;
@@ -1693,7 +1688,7 @@
   }
   .plan-line-k {
     font: 600 1.15rem/1 var(--font-hand);
-    color: var(--stamp);
+    color: var(--stamp-word);
     margin-right: 2px;
   }
   .blank-when select {
@@ -1726,7 +1721,7 @@
     font: 600 var(--step--1)/1.2 var(--font-ui);
     letter-spacing: 0.04em;
     text-transform: uppercase;
-    color: var(--stamp);
+    color: var(--stamp-word);
   }
   .dp-title {
     margin: 4px 0 10px;
@@ -1947,7 +1942,7 @@
   }
   .place-link:hover {
     text-decoration-style: solid;
-    color: var(--stamp);
+    color: var(--stamp-word);
   }
   .slip-meta .door {
     color: var(--ink-soft);

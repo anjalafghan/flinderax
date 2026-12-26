@@ -84,11 +84,10 @@ describe("Person", () => {
     expect(posts[0]!).toEqual({ url: "/api/people/update", body: { person_id: "p1", name: "Friend A", every_days: 30, circle: "family", note: "Mum's side" } });
   });
 
-  test("a date shows its label, and Edit changes it with the label and reminder days", async () => {
+  test("a date shows its label, and its open form changes it with the label and reminder days", async () => {
     open();
     const dates = (await screen.findByRole("region", { name: "Dates" })) as HTMLElement;
     expect(dates.textContent).toContain("birthday (Turns forty)");
-    fireEvent.click(within(dates).getByRole("button", { name: "Edit birthday" }));
     const form = within(dates).getByRole("form", { name: "Edit birthday" });
     const f = within(form);
     expect((f.getByLabelText("Remind N days before") as HTMLInputElement).value).toBe("14");
@@ -97,6 +96,17 @@ describe("Person", () => {
     fireEvent.submit(form);
     await waitFor(() => expect(posts.length).toBe(1));
     expect(posts[0]!).toEqual({ url: "/api/people/dates/update", body: { date_id: "d1", kind: "birthday", label: "Big one", month: 3, day: 9, year: 1986, remind_days: 30 } });
+  });
+
+  test("a failed load offers to try again; only a 404 says there is no such person", async () => {
+    globalThis.fetch = (async () => new Response("{}", { status: 500 })) as unknown as typeof fetch;
+    open();
+    expect(await screen.findByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.queryByText("Couldn't find that person.")).toBeNull();
+    cleanup();
+    globalThis.fetch = (async () => new Response("{}", { status: 404 })) as unknown as typeof fetch;
+    open();
+    expect(await screen.findByText("Couldn't find that person.")).toBeTruthy();
   });
 
   test("adding a date sends the label and defaults the reminder to 7 days", async () => {

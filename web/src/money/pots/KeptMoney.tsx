@@ -4,7 +4,7 @@ import { useState } from "react";
 import { PillLink, Panel, SectionHead } from "@/components/ui/panel";
 import type { Plan } from "@/services/generated";
 import { inr, monthName } from "../format";
-import { Sheet } from "../wants/Sheet";
+import { Sheet } from "@/components/ui/sheet";
 import { DrainBar } from "./PotBars";
 import { alsoPaidText, backText, drawnGoals, goesBackText, needsItemsText, needsText, takenText } from "./words";
 
@@ -88,7 +88,7 @@ export function KeptMoney({ plan }: { plan: Plan }) {
         )}
         {showGoals && s?.goals && (
           <Row name="Goals" of={inr(goalSaved)} total={inr(goalTotal)}>
-            <DrainBar name="Goals" held={goalSaved} total={goalTotal} taken={0} verb="funded" />
+            <DrainBar name="Goals" held={goalSaved} total={goalTotal} taken={0} verb="saved" />
             <span className={caption}>
               <button
                 type="button"

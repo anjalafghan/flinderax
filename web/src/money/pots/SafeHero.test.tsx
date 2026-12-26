@@ -2,12 +2,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
-import { mockApi, renderPage } from "@/test/page";
-
 import type { Plan } from "@/services/generated";
 import { SafeHero } from "./SafeHero";
-import { StatusCard } from "./StatusCard";
-import { hdfc, plan } from "./testData";
+import { plan } from "./testData";
 
 afterEach(cleanup);
 
@@ -40,22 +37,5 @@ describe("SafeHero", () => {
   test("a day shows as one day left", () => {
     show({ ...plan, period: { ...plan.period, days_left: 1 } } as Plan);
     expect(screen.getByText("day left")).toBeTruthy();
-  });
-});
-
-describe("StatusCard", () => {
-  test("says Review plan, the days to payday, and where the balance came from", () => {
-    mockApi({});
-    renderPage(<StatusCard plan={plan} bank={hdfc} updatedAt={0} />);
-    expect(screen.getByRole("heading", { name: "Review plan" })).toBeTruthy();
-    expect(screen.getByText("20 days to payday · 30 Dec")).toBeTruthy();
-    expect(screen.getByText(/HDFC from bank text/)).toBeTruthy();
-  });
-
-  test("a green plan with nothing short says On track", () => {
-    const good = { ...plan, status: "green", pots: { ...plan.pots, savings: { ...plan.pots.savings, short_paise: 0 } }, spending: { ...plan.spending, overspend_paise: 0 } } as Plan;
-    mockApi({});
-    renderPage(<StatusCard plan={good} bank={hdfc} updatedAt={0} />);
-    expect(screen.getByRole("heading", { name: "On track" })).toBeTruthy();
   });
 });

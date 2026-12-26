@@ -9,6 +9,7 @@ const realFetch = globalThis.fetch;
 type Post = { url: string; body: Record<string, unknown> };
 
 const treats: TreatsOut = {
+  available_paise: 25_000, shortfall_paise: 0, filled_paise: 100_000, earned_percent: 25, starts_on: null, next_period: "2027-01-01",
   jar: {
     on: true,
     budget_paise: 100_000,
@@ -38,6 +39,7 @@ function serve(posts: Post[]) {
       posts.push({ url, body: JSON.parse(String(init.body)) });
       return new Response(JSON.stringify(treats), { status: 200 });
     }
+    if (url === "/api/week/practice") return new Response(JSON.stringify({today:"2026-12-24", months:[], days:[]}));
     if (url === "/api/treats") return new Response(JSON.stringify(treats), { status: 200 });
     return new Response("{}", { status: 404 });
   }) as unknown as typeof fetch;
@@ -99,8 +101,8 @@ describe("Treats", () => {
     serve([]);
     renderPage(<Treats />);
     const d = await screen.findByRole("listitem", { name: "Treat D" });
-    fireEvent.click(within(d).getByRole("button", { name: "Edit" }));
-    expect((within(d).getByLabelText("Cost in rupees") as HTMLInputElement).value).toBe("250.5");
+    fireEvent.click(within(d).getByRole("button", { name: /Treat D/ }));
+    expect((within(screen.getByRole("dialog")).getByLabelText("Cost in rupees") as HTMLInputElement).value).toBe("250.5");
   });
 
   test("saving a free treat keeps the jar money it waits for", async () => {
@@ -108,9 +110,9 @@ describe("Treats", () => {
     serve(posts);
     renderPage(<Treats />);
     const c = await screen.findByRole("listitem", { name: "Treat C" });
-    fireEvent.click(within(c).getByRole("button", { name: "Edit" }));
-    expect((within(c).getByLabelText(/^Rupees in the jar it waits for/) as HTMLInputElement).value).toBe("500");
-    fireEvent.click(within(c).getByRole("button", { name: "Save" }));
+    fireEvent.click(within(c).getByRole("button", { name: /Treat C/ }));
+    expect((within(screen.getByRole("dialog")).getByLabelText(/^Rupees in the jar it waits for/) as HTMLInputElement).value).toBe("500");
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(posts.length).toBe(1));
     expect(posts[0]).toEqual({ url: "/api/treats/update", body: { treat_id: "t3", name: "Treat C", kind: "free", unlock_jar: "500" } });
   });

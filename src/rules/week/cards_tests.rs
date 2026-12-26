@@ -211,6 +211,21 @@ fn a_refund_is_not_undone_by_a_stale_snapshot() {
     assert_eq!(w, vec![0, 400_000, 0, 0, 0]);
 }
 
+/// A card whose only row is a refund: the readings say what was spent (they hold the refund), and
+/// the refund takes nothing off another card's week.
+#[test]
+fn a_refund_alone_leaves_the_readings_to_say_what_was_spent() {
+    let back = |snaps| CardWeekIn {
+        snaps: CardSnaps { snaps, cycle: None, created: None, emis: Vec::new() },
+        charges: vec![(date!(2026 - 12 - 08), -100_000)],
+    };
+    let (start, last) = (date!(2026 - 11 - 25), date!(2026 - 12 - 24));
+    let read = back(vec![snap(date!(2026 - 11 - 20), 0, 0, 0), snap(date!(2026 - 12 - 09), 0, 700_000, 0)]);
+    assert_eq!(weeks(&card_days(&[read], &[(start, last)], 1), start, last), vec![0, 0, 700_000, 0, 0]);
+    let bought = CardWeekIn { snaps: CardSnaps::default(), charges: vec![(date!(2026 - 12 - 09), 300_000)] };
+    assert_eq!(weeks(&card_days(&[back(Vec::new()), bought], &[(start, last)], 1), start, last), vec![0, 0, 300_000, 0, 0]);
+}
+
 /// S4-R17 (N2): cycle (1, 14); a ₹40,000 bill paid on time; no snapshot from 2 Dec until 21 Dec;
 /// ₹5,000 charged on 16 Dec. The due day adds the bill back to the month's figure before any
 /// snapshot shows the payment; that is no new spending, so the week of 14 Dec reads its ₹5,000,

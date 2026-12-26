@@ -192,3 +192,26 @@ fn with_no_money_tracked_a_week_is_never_good() {
     j.week = i.week.clone();
     assert!(out(&j).last.money_tracked);
 }
+
+#[test]
+fn partial_treat_rewards_need_a_real_check_in_and_freeze_once() {
+    let start = date!(2027-01-04);
+    let mut i = input(start + Duration::days(14), &[], vec![]);
+    i.treat.since = Some(date!(2026-12-17));
+    i.week.unfrozen_from = Some(start);
+    let units = |i: &PlanInput| decided(i)[0].1;
+    assert_eq!(units(&i), 0);
+    let tick = |day, habit| TickIn { day, habit, done: true };
+    i.week.ticks.push(tick(start, Habit::Gym));
+    assert_eq!(units(&i), 1);
+    i.week.ticks.extend((1..3).map(|d| tick(start + Duration::days(d), Habit::Gym)));
+    assert_eq!(units(&i), 3);
+    let frozen = out(&i).to_freeze;
+    i.week.ticks.extend((0..5).map(|d| tick(start + Duration::days(d), Habit::Healthy)));
+    assert_eq!(units(&i), 5);
+    i.week.results = frozen;
+    assert_eq!(units(&i), 3);
+    let unlock = crate::rules::money::treat_jar::unlocked_for;
+    assert_eq!([1, 3, 5, 20, 25].map(|n| unlock(100_000, 100_000, n)), [5_000, 15_000, 25_000, 100_000, 100_000]);
+    assert_eq!(unlock(100_000, 12_000, 3), 12_000);
+}

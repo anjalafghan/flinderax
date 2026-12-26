@@ -16,7 +16,7 @@ use joy::{
 use serde_json::{json, Value};
 use time::{macros::datetime, OffsetDateTime};
 
-use super::wants::{exec, ok, person, post_as, summary, LATER, NOW};
+use super::wants::{bank_shows, exec, ok, person, post_as, summary, LATER, NOW};
 use crate::common::{app_at, Session, TestApp, COUNTER};
 
 const KOTAK: i64 = 5_233_400;
@@ -280,6 +280,7 @@ async fn settings_turn_the_jar_off_and_on() {
     seed(&t, &s).await;
     let off = ok(&t, &s, "/api/treats/settings", json!({"on": false})).await;
     assert_eq!(off["jar"]["line_paise"], 0, "{}", off["jar"]);
+    assert_eq!(off["jar"]["on"], false);
     let on = ok(&t, &s, "/api/treats/settings", json!({"on": true})).await;
     assert_eq!(on["jar"]["line_paise"], 100_000);
 }
@@ -397,4 +398,181 @@ async fn same_enjoy_twice_with_one_key_is_one() {
     let two = t.call(Method::POST, "/api/treats/enjoy", &headers, Some(body)).await;
     assert_eq!((one.status, two.status), (StatusCode::OK, StatusCode::OK), "{} {}", one.text, two.text);
     assert_eq!(count(&t, &format!("SELECT COUNT(*) FROM treat_claims WHERE user_id = '{}'", s.user_id)).await, 1);
+}
+
+#[tokio::test]
+async fn an_empty_reserve_blocks_both_a_new_claim_and_a_pending_move() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    move_month(&t, &s, &p).await;
+    good_week(&t, &s, "2026-11-30").await;
+    let id = create(&t, &s, json!({"name":"Coffee","kind":"money","cost":"100"})).await;
+    assert_eq!(get(&t, &s, "/api/today").await["treat_jar_paise"], 25_000);
+    let open = enjoy(&t, &s, &id).await;
+    let t = app_at(Some(t.db.clone()), LATER).await;
+    ok(&t, &s, "/api/account/update_balance", json!({"account_id":format!("{p}kotak"),"balance":"100"})).await;
+    let page = get(&t, &s, "/api/treats").await;
+    assert_eq!(page["available_paise"], 0);
+    assert!(page["open"][0]["move_text"].is_null());
+    assert_eq!(get(&t, &s, "/api/today").await["treat_jar_paise"], 0);
+    assert_eq!(post_as(&t, &s, "/api/treats/enjoy", json!({"treat_id":id,"expect_unlocked_paise":unlocked(&page)})).await.status, StatusCode::CONFLICT);
+    assert_eq!(post_as(&t, &s, "/api/treats/moved", json!({"take_back_id":open["take_back_id"]})).await.status, StatusCode::CONFLICT);
+    ok(&t, &s, "/api/treats/enjoy/cancel", json!({"claim_id":open["claim_id"]})).await;
+    assert_eq!(balance(&t, &p, "kotak").await, 10_000);
+}
+
+#[tokio::test]
+async fn claims_survive_a_goal_change_and_a_corrected_transfer_is_explicit() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    move_month(&t, &s, &p).await;
+    good_week(&t, &s, "2026-11-30").await;
+    let id = create(&t, &s, json!({"name":"Movie","kind":"money","cost":"250"})).await;
+    let open = enjoy(&t, &s, &id).await;
+    ok(&t, &s, "/api/treats/moved", json!({"take_back_id":open["take_back_id"]})).await;
+    ok(&t, &s, "/api/goals/update", json!({"goal_id":format!("{p}em"),"name":"Emergency","kind":"emergency","target_paise":30000000,"target_date":"2027-01-01","safety_net":true})).await;
+    let page = get(&t, &s, "/api/treats").await;
+    assert_eq!(page["shortfall_paise"], 0, "{page}");
+    assert_eq!(page["filled_paise"], 25_000);
+    let mid: String = sqlx::query_scalar("SELECT move_id FROM moves WHERE kind='allocation' AND user_id=?").bind(&s.user_id).fetch_one(&t.db).await.unwrap();
+    ok(&t, &s, "/api/moves/undo", json!({"move_id":mid})).await;
+    let page = get(&t, &s, "/api/treats").await;
+    assert_eq!(page["shortfall_paise"], 25_000);
+    for k in ["balance_paise", "locked_paise", "unlocked_paise"] {
+        assert_eq!(page["jar"][k], 0);
+    }
+}
+
+#[tokio::test]
+async fn a_week_only_reward_works_before_scheduling_and_a_scheduled_start_can_be_cancelled() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    seed(&t, &s).await;
+    exec(&t, &s, "", "UPDATE user_settings SET treat_since=NULL WHERE user_id='{u}'").await;
+    let id = create(&t, &s, json!({"name":"Walk","kind":"free","unlock_weeks":1})).await;
+    good_week(&t, &s, "2026-12-14").await;
+    let next = app_at(Some(t.db.clone()), datetime!(2026-12-29 04:30:00 UTC)).await;
+    assert_eq!(enjoy(&next, &s, &id).await["amount_paise"], 0);
+    let start = ok(&next, &s, "/api/treats/settings", json!({"on":true})).await;
+    assert_eq!(start["starts_on"], "2026-12-30");
+    let stop = ok(&next, &s, "/api/treats/settings", json!({"on":false})).await;
+    assert!(stop["starts_on"].is_null());
+    assert_eq!(stop["jar"]["on"], false);
+}
+
+/// The reserve typed as holding `rupees`, as of `at`.
+async fn reserve_holds(t: &TestApp, s: &Session, p: &str, rupees: i64, at: OffsetDateTime) {
+    let then = app_at(Some(t.db.clone()), at).await;
+    ok(&then, s, "/api/account/update_balance", json!({"account_id": format!("{p}kotak"), "balance": rupees.to_string()})).await;
+}
+
+fn after(minutes: i64) -> OffsetDateTime {
+    LATER + time::Duration::minutes(minutes)
+}
+
+/// The money really moved first: Kotak's balance fell, so it no longer covers the treat. "I moved
+/// it" is still taken, and moves neither balance a second time.
+#[tokio::test]
+async fn a_treat_already_moved_at_the_bank_can_still_be_confirmed() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    move_month(&t, &s, &p).await;
+    good_week(&t, &s, "2026-11-30").await;
+    let id = create(&t, &s, json!({"name":"Movie","kind":"money","cost":"250"})).await;
+    let open = enjoy(&t, &s, &id).await;
+    let hdfc = balance(&t, &p, "hdfc").await;
+    let later = app_at(Some(t.db.clone()), after(40)).await;
+    let moved = json!({"take_back_id": open["take_back_id"]});
+    // Another amount, and money that left before the treat was enjoyed, are not this treat's.
+    bank_shows(&t, &s, 100, "10Dec26", LATER, 430_599_991_100, false).await;
+    bank_shows(&t, &s, 250, "08Dec26", LATER, 430_599_991_200, false).await;
+    reserve_holds(&t, &s, &p, 300, after(10)).await;
+    assert!(get(&later, &s, "/api/treats").await["open"][0]["move_text"].is_null());
+    assert_eq!(post_as(&later, &s, "/api/treats/moved", moved.clone()).await.status, StatusCode::CONFLICT);
+
+    bank_shows(&t, &s, 250, "10Dec26", after(20), 430_599_991_300, false).await;
+    assert_eq!(balance(&t, &p, "kotak").await, 5_000);
+    let text = get(&later, &s, "/api/treats").await["open"][0]["move_text"].clone();
+    assert_eq!(text, "₹250 has already left Kotak. If it was for this treat, say you moved it");
+    let (input, plan) = engine(&later, &s).await;
+    let mut model = input.clone();
+    apply(&mut model, &decide(&input, &plan, &TreatAction::Moved { take_back_id: open["take_back_id"].as_str().unwrap().into() }, &mut String::new).unwrap());
+    ok(&later, &s, "/api/treats/moved", moved.clone()).await;
+    assert_eq!((balance(&t, &p, "kotak").await, balance(&t, &p, "hdfc").await), (5_000, hdfc + 25_000), "Kotak fell once");
+    let (after, _) = engine(&later, &s).await;
+    let balances = |i: &PlanInput| i.accounts.iter().map(|a| (a.id.clone(), a.balance)).collect::<Vec<_>>();
+    assert_eq!(balances(&after), balances(&model), "as the model says");
+    assert_eq!(post_as(&later, &s, "/api/treats/moved", moved).await.status, StatusCode::CONFLICT, "once");
+    // HDFC's own text comes last: it is the same money.
+    ok(&later, &s, "/api/ingest/parse", json!({"text": "Dear User, your A/c X1111-credited by Rs.250 on 10Dec26 transfer from ASHA Ref No 430599991301 -BANK"})).await;
+    assert_eq!((balance(&t, &p, "kotak").await, balance(&t, &p, "hdfc").await), (5_000, hdfc + 25_000));
+}
+
+/// One debit confirms one treat, whichever is said first, and a debit a payment made never does.
+#[tokio::test]
+async fn one_debit_never_confirms_two_treats() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    move_month(&t, &s, &p).await;
+    good_week(&t, &s, "2026-11-30").await;
+    let mut open = Vec::new();
+    for name in ["Coffee", "Cake"] {
+        let id = create(&t, &s, json!({"name":name,"kind":"money","cost":"100"})).await;
+        open.push(enjoy(&t, &s, &id).await["take_back_id"].clone());
+    }
+    let later = app_at(Some(t.db.clone()), after(40)).await;
+    // A shop or a card's bill paid from the reserve is not a move.
+    exec(&t, &s, &p, "INSERT INTO transactions (txn_id, user_id, account_id, occurred_on, direction, amount_paise, category, merchant, source, dedupe_key, created_at)
+        VALUES ('{p}shop', '{u}', '{p}kotak', '2026-12-10', 'debit', 10000, 'shopping', 'ACME STORES', 'sms', '{p}shop', '2026-12-10T05:00:00Z'),
+               ('{p}bill', '{u}', '{p}kotak', '2026-12-10', 'debit', 10000, 'transfer', 'CRED Club', 'sms', '{p}bill', '2026-12-10T05:00:00Z')").await;
+    reserve_holds(&t, &s, &p, 120, after(10)).await;
+    for tb in &open {
+        assert_eq!(post_as(&later, &s, "/api/treats/moved", json!({"take_back_id": tb})).await.status, StatusCode::CONFLICT);
+    }
+    exec(&t, &s, &p, "DELETE FROM transactions WHERE txn_id = '{p}bill'").await;
+    bank_shows(&t, &s, 100, "10Dec26", after(20), 430_599_991_400, false).await;
+    ok(&later, &s, "/api/treats/moved", json!({"take_back_id": open[1]})).await;
+    let page = get(&later, &s, "/api/treats").await;
+    assert_eq!(page["open"].as_array().unwrap().len(), 1);
+    assert!(page["open"][0]["move_text"].is_null(), "{page}");
+    assert_eq!(post_as(&later, &s, "/api/treats/moved", json!({"take_back_id": open[0]})).await.status, StatusCode::CONFLICT);
+    assert_eq!(balance(&t, &p, "kotak").await, 2_000);
+}
+
+/// A part move filled the jar and a treat was enjoyed from it; Emergency then needs nearly all of
+/// the month's savings. The ₹250 stays the jar's: the rows still add up to what was moved.
+#[tokio::test]
+async fn a_raised_goal_never_takes_a_spent_treat_after_a_part_move() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    exec(&t, &s, &p, "INSERT INTO goal_contributions (goal_id, amount_paise, on_day, created_at) VALUES
+        ('{p}em', 28000000, '2026-08-02', '2026-08-02T00:00:00Z'), ('{p}bk', 500000, '2026-08-02', '2026-08-02T00:00:00Z')").await;
+    exec(&t, &s, &p, "UPDATE accounts SET balance_paise = 40000000, base_paise = 40000000 WHERE account_id = '{p}kotak'").await;
+    let key = summary(&t, &s).await["period"]["start"].as_str().unwrap().to_string();
+    ok(&t, &s, "/api/moves/record", json!({"kind": "allocation", "key": key, "amount_paise": 2_000_000, "mode": "moved", "from_account_id": format!("{p}hdfc"), "to_account_id": format!("{p}kotak")})).await;
+    good_week(&t, &s, "2026-11-30").await;
+    assert_eq!(get(&t, &s, "/api/treats").await["filled_paise"], 100_000);
+    let id = create(&t, &s, json!({"name":"Movie","kind":"money","cost":"250"})).await;
+    enjoy(&t, &s, &id).await;
+    ok(&t, &s, "/api/goals/update", json!({"goal_id":format!("{p}em"),"name":"Emergency","kind":"emergency","target_paise":37_575_000,"target_date":"2026-12-31","safety_net":true})).await;
+    let rows = format!("SELECT COALESCE(SUM(c.amount_paise), 0) FROM goal_contributions c JOIN goals g ON g.goal_id = c.goal_id WHERE g.user_id = '{}' AND c.period_key IS NOT NULL", s.user_id);
+    for _ in 0..2 {
+        let page = get(&t, &s, "/api/treats").await;
+        assert_eq!((page["filled_paise"].as_i64(), page["shortfall_paise"].as_i64()), (Some(25_000), Some(0)), "{page}");
+        assert_eq!(count(&t, &rows).await, 1_975_000);
+    }
+    // Undone and recorded again: the same split.
+    let mid: String = sqlx::query_scalar("SELECT move_id FROM moves WHERE kind='allocation' AND user_id=?").bind(&s.user_id).fetch_one(&t.db).await.unwrap();
+    ok(&t, &s, "/api/moves/undo", json!({"move_id": mid})).await;
+    let page = get(&t, &s, "/api/treats").await;
+    assert_eq!((page["filled_paise"].as_i64(), page["shortfall_paise"].as_i64()), (Some(0), Some(25_000)));
+    ok(&t, &s, "/api/moves/record", json!({"kind": "allocation", "key": key, "amount_paise": 2_000_000, "mode": "moved", "from_account_id": format!("{p}hdfc"), "to_account_id": format!("{p}kotak")})).await;
+    let page = get(&t, &s, "/api/treats").await;
+    assert_eq!((page["filled_paise"].as_i64(), page["shortfall_paise"].as_i64()), (Some(25_000), Some(0)), "{page}");
+    assert_eq!(count(&t, &rows).await, 1_975_000);
 }

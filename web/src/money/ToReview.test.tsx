@@ -3,6 +3,7 @@ import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 
 import type { DuplicatePair, Plan } from "@/services/generated";
 import { renderPage } from "@/test/page";
+import { Habits } from "@/me/Habits";
 import { ToReview } from "./ToReview";
 
 const realFetch = globalThis.fetch;
@@ -24,6 +25,11 @@ beforeEach(() => {
       dates = dates.filter((d) => !url.includes(`/${d.id}/`));
       return new Response("{}");
     }
+    if (url === "/api/week/habits") return Response.json({
+      outings: [], today: "2026-12-13", week: [7,8,9,10,11,12,13].map(n => "2026-12-" + String(n).padStart(2,"0")),
+      habits: [{ habit_id: "a", name: "Time together", manual: [], choices: [], from_dates: true, paused: false, target: 1,
+        days: dates.some(d => d.id === 7) ? [] : ["2026-12-12"] }],
+    });
     const answers: Record<string, unknown> = { "/api/money/questions": [], "/api/money/duplicates": [pair], "/api/dates/pending-happened": dates, "/api/ingest/unrecognized": { count: 0, items: [], by_bank: [] } };
     // Without a jar the groups are refused: the rest is still asked.
     return url in answers ? new Response(JSON.stringify(answers[url])) : new Response("{}", { status: 404 });
@@ -54,4 +60,11 @@ test("a link to one kind asks it first; an answered one makes way for the next",
   expect(await screen.findByText("2 to answer")).toBeTruthy();
   expect(posts).toEqual([{ url: "/api/dates/history/7/happened", body: { happened: "1" } }]);
   await waitFor(() => expect(screen.getByRole("article").textContent).toContain("₹1 came"));
+});
+
+test("confirming an outing updates Time together without leaving Today", async () => {
+  renderPage(<><ToReview plan={{ money_in }} /><Habits brief /></>, { path: "/#happened" });
+  expect(await screen.findByText("0 of 1 day")).toBeTruthy();
+  fireEvent.click(await screen.findByRole("button", { name: "Yes, we went" }));
+  expect(await screen.findByText("1 of 1 day · Goal met")).toBeTruthy();
 });

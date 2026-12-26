@@ -47,6 +47,10 @@ prop_compose! {
     ) -> PlanInput {
         let mut i = gold();
         i.questions.clear();
+        // Exercise funded claims as well as short reserves.
+        if income > 10_500_000 {
+            i.accounts.iter_mut().find(|a| a.role == crate::rules::money::input::Role::Reserve).unwrap().balance = 20_000_000;
+        }
         i.incomes[0].amount = income;
         let by = Some(date!(2027 - 01 - 31));
         i.goals = vec![
@@ -72,7 +76,7 @@ prop_compose! {
             ..Default::default()
         };
         i.week.results = goods.iter().enumerate().map(|(n, g)| crate::rules::week::WeekResultIn {
-            week_start: date!(2026 - 09 - 21) + Duration::weeks(n as i64), gym: 3, healthy: 5, spent: 0, share: 1, good: *g,
+            reward_units: if *g { 5 } else { 0 }, week_start: date!(2026 - 09 - 21) + Duration::weeks(n as i64), gym: 3, healthy: 5, spent: 0, share: 1, good: *g,
         }).collect();
         i
     }
@@ -135,6 +139,7 @@ fn run(mut i: PlanInput, steps: &[Step]) -> Result<(), TestCaseError> {
             Step::Flip(k) => {
                 if let Some(r) = i.week.results.get_mut(*k) {
                     r.good = !r.good;
+                    r.reward_units = if r.good { 5 } else { 0 };
                 }
             }
         }

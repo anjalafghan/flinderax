@@ -1,59 +1,6 @@
 import { inr } from "../format";
-import { cn } from "@/utils/cn";
-
-/** "55%", "<1%", ">100%": the share said in words; never rounds up to 100 while there is still some to go. */
-function percentText(amount: number, total: number): string {
-  const percent = (amount / total) * 100;
-  if (percent > 0 && percent < 1) return "<1%";
-  if (percent > 100 && percent < 101) return ">100%";
-  return percent < 100 ? Math.min(99, Math.round(percent)) + "%" : Math.round(percent) + "%";
-}
 
 const valid = (amount: number, total: number) => Number.isSafeInteger(total) && Number.isSafeInteger(amount) && total > 0 && amount >= 0;
-
-/**
- * A bar that fills as you spend or pay towards a number (Myself, Dates, Office travel, Donation).
- * Display only: the figures come from the plan, nothing is worked out here.
- */
-export function FillBar({
-  name,
-  amount,
-  total,
-  verb = "used",
-  fill = "bg-foreground",
-  caption = true,
-}: {
-  name: string;
-  amount: number;
-  total: number;
-  verb?: string;
-  /** A Tailwind background class for the filled part. */
-  fill?: string;
-  caption?: boolean;
-}) {
-  if (!valid(amount, total)) return null;
-  const width = Math.min((amount / total) * 100, 100);
-  return (
-    <span className="flex flex-col gap-1.5">
-      <span
-        role="progressbar"
-        aria-label={`${name} ${verb}`}
-        aria-valuenow={Math.min(amount, total)}
-        aria-valuemin={0}
-        aria-valuemax={total}
-        aria-valuetext={`${inr(amount)} of ${inr(total)} ${verb}`}
-        className="block h-1.5 overflow-hidden rounded-pill bg-separator"
-      >
-        <span className={cn("block h-full rounded-pill transition-[width] duration-180 ease-state", fill)} style={{ width: `${width}%` }} />
-      </span>
-      {caption && (
-        <span className="text-body-sm text-muted-foreground">
-          {inr(amount)} of {inr(total)} {verb} · {percentText(amount, total)}
-        </span>
-      )}
-    </span>
-  );
-}
 
 /**
  * A bar that starts full and green and drains as money goes out: the part still held is green, the

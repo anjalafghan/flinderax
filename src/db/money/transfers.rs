@@ -124,11 +124,6 @@ impl Ctx {
         self.open.open_now()
     }
 
-    /// The SQLite modifier for the local day of a stored instant.
-    pub(super) fn local(&self) -> &str {
-        &self.local
-    }
-
     pub(super) fn offset_minutes(&self) -> i64 {
         self.offset_minutes
     }

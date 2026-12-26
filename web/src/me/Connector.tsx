@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import { Input } from "@/components/ui/input";
 import { Panel, SectionHead, pillClass } from "@/components/ui/panel";
+import { Select } from "@/components/ui/select";
 import type { CreatedToken, TokenView } from "@/services/generated";
 import { useCreateToken, useRevokeToken, useTokenAudit, useTokens } from "./api";
 import { ago } from "./format";
@@ -71,12 +72,12 @@ export function Connector() {
           </label>
           <label className="flex max-w-xs flex-col gap-1 text-label-sm text-muted-foreground">
             Expires
-            <select value={expires} onChange={(e) => setExpires(e.target.value)} className="min-h-11 rounded-card border border-separator bg-card px-3 text-body-md text-foreground">
+            <Select value={expires} onChange={(e) => setExpires(e.target.value)}>
               <option value="">Never</option>
               <option value="30">In 30 days</option>
               <option value="90">In 90 days</option>
               <option value="365">In 365 days</option>
-            </select>
+            </Select>
           </label>
           <fieldset className="m-0 flex flex-wrap gap-x-4 gap-y-2 border-0 p-0">
             <legend className="sr-only">What it may do</legend>

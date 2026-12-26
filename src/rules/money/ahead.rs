@@ -193,6 +193,9 @@ pub(super) fn advance(prev: &PlanInput, goals: &[GoalPlan], today: Date, month: 
     next.balance_checks.clear();
     next.tapped.clear();
     next.take_backs.clear();
+    // What the jar gave out was made good in the period it was owed from (`treat_jar::committed`).
+    next.treat.sweeps.clear();
+    next.treat.draws.clear();
     next.dated = Default::default();
     for g in &mut next.goals {
         let held = match goals.iter().find(|p| p.id == g.id) {

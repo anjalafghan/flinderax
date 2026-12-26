@@ -31,7 +31,7 @@ pub fn fill(input: &mut PlanInput, rows: &[CardRow], from: Date, to: Date) {
     for card in &mut input.cards {
         card.planned_paid = 0;
         card.paid_payments.clear();
-        let ledger = card.evidence.as_ref().is_some_and(|e| e.transaction_count > 0);
+        let ledger = card.evidence.as_ref().is_some_and(|e| e.net().is_some());
         let seen = |on: Date| on >= from && on <= to && (ledger || card.tracked_since.zip(card.last_updated).is_some_and(|(base,last)| on > base && on <= last));
         let mut order: Vec<&CardRow> = rows.iter().filter(|r| r.debit && r.card_id == card.card_id && seen(r.on) && super::card_spend::transaction_amount(true, &r.category, r.amount).is_some()).collect();
         order.sort_by(|a, b| (a.on, &a.txn_id).cmp(&(b.on, &b.txn_id)));

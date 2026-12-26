@@ -139,7 +139,7 @@ export default function CalendarPage() {
           </button>
         </div>
       </div>
-      <Panel as="div" className="flex flex-col gap-4">
+      <Panel as="div" className="flex flex-col gap-4 max-md:[&_.text-body-sm]:text-[13px]">
         <SectionHead title={weekly ? dayRange(week, addDays(week, 6)) : monthAndYear(month)} note={weekly ? undefined : v.dates.length === 1 ? "1 date" : `${v.dates.length} dates`} />
         {weekly ? (
           <Week from={week} today={today} />

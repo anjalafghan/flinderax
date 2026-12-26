@@ -1,8 +1,9 @@
 // Me's reads and writes for the Claude connector's tokens and the bank-texts key. Both secrets (a
 // new token, a new key) come back once, from a POST: they are handed to the asking card and never
 // kept in the query or mutation caches, in storage or in a URL.
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { useKeyedWrite } from "@/hooks/useKeyedWrite";
 import api from "@/services/api";
 import type { MonthReview, AuditView, CreateToken, CreatedToken, HealthOut, KeyStatus, LinkOut, NewKey, TokenView } from "@/services/generated";
 
@@ -18,11 +19,8 @@ export const useTokens = () => useQuery({ queryKey: meKeys.tokens, queryFn: () =
 export const useTokenAudit = () => useQuery({ queryKey: meKeys.audit, queryFn: () => api.get<AuditView[]>("/api/tokens/audit").then((r) => r.data) });
 export const useKeyStatus = () => useQuery({ queryKey: meKeys.ingestKey, queryFn: () => api.get<KeyStatus>("/api/ingest/key/status").then((r) => r.data) });
 
-/** A request that never reached the server (no signal): safe to send again under the same key. */
-const noSignal = (count: number, err: unknown) => count < 2 && err instanceof TypeError;
-
 /**
- * A POST with one Idempotency-Key per submit, that refreshes `refresh` when done. The answer goes
+ * The app's keyed save (`useKeyedWrite`), refreshing `refresh` when done. The answer goes
  * only to `onSuccess`: the mutation is reset as soon as it lands and is never cached (`gcTime: 0`),
  * so a secret in it lives only in the card that shows it.
  *
@@ -32,22 +30,18 @@ const noSignal = (count: number, err: unknown) => count < 2 && err instanceof Ty
  */
 function usePost<T, R>(refresh: readonly unknown[], lost?: string) {
   const qc = useQueryClient();
-  const m = useMutation({
-    mutationFn: ({ url, body, key }: { url: string; body: T; key: string }) =>
-      api.post<R>(url, body, { headers: { "Idempotency-Key": key } }).then((r) => r.data),
-    retry: lost ? false : noSignal,
-    retryDelay: 300,
-    gcTime: 0,
-    onSettled: () => qc.invalidateQueries({ queryKey: refresh }),
-  });
+  const w = useKeyedWrite<{ url: string; body: T }, R>(
+    ({ url, body }, key) => api.post<R>(url, body, { headers: { "Idempotency-Key": key } }).then((r) => r.data),
+    { refresh: () => qc.invalidateQueries({ queryKey: refresh }), lost, secret: true },
+  );
   return {
-    isPending: m.isPending,
-    error: lost && m.error instanceof TypeError ? new Error(lost) : (m.error as Error | null),
-    reset: m.reset,
+    isPending: w.isPending,
+    error: w.error,
+    reset: w.reset,
     submit: (url: string, body: T, onSuccess?: (data: R) => void) =>
-      void m.mutateAsync({ url, body, key: crypto.randomUUID() }).then(
+      void w.send({ url, body })?.then(
         (data) => {
-          m.reset();
+          w.reset();
           onSuccess?.(data);
         },
         () => {},

@@ -209,3 +209,163 @@ fn money_in_never_reshares_a_move_made_before_it() {
     let s = shares(&later, 0, &[]);
     assert_eq!(rows_of(&s, "tap:m2").iter().map(|r| r.1).sum::<i64>(), 3_179_721, "{s:?}");
 }
+
+/// The jar's fills of this pay period as settling writes them from the moves' shares.
+fn resettled(i: &PlanInput) -> (PlanInput, Vec<MoveShare>) {
+    use crate::rules::money::treat_jar::JarEntryIn;
+    let start = plan(i).period.start;
+    let s = shares(i, 0, &[]);
+    let mut next = i.clone();
+    next.treat.fills.retain(|f| f.period_key != start);
+    for r in s.iter().filter(|r| r.target == FillTarget::TreatJar) {
+        let m = i.allocation.moves.iter().find(|m| m.move_ref == r.move_ref).unwrap();
+        next.treat.fills.push(JarEntryIn { period_key: start, move_ref: r.move_ref.clone(), amount: r.paise, on: m.day, at: m.at.clone(), goal_id: None });
+    }
+    (next, s)
+}
+
+fn assigned(s: &[MoveShare], t: &FillTarget) -> i64 {
+    s.iter().filter(|r| r.target == *t).map(|r| r.paise).sum()
+}
+
+/// A full safety net and ₹76,000 of savings: ₹20,000 moved fills the jar (₹1,000), then `later`.
+fn part_moved(moves: Vec<MoveIn>) -> PlanInput {
+    use crate::rules::money::treat_jar::{JarMonthIn, TreatIn};
+    let mut i = gold();
+    i.questions.clear();
+    i.incomes[0].amount = 14_700_000;
+    i.goals = vec![GoalIn { safety_net: true, ..need("emergency", 100_000, 100_000, None, 1) }, need("later", 500_000, 0, None, 2)];
+    let start = date!(2026 - 11 - 30);
+    i.treat = TreatIn { since: Some(start), setting_paise: 100_000, months: vec![JarMonthIn { period_key: start, budget: 100_000, on: start, at: "2026-12-01T03:00:00Z".into() }], ..Default::default() };
+    with_moves(i, moves)
+}
+
+/// A treat enjoyed for `paise` from the jar.
+fn spend(i: &mut PlanInput, paise: i64) {
+    use crate::rules::money::input::{TakeBackIn, TakeBackReason};
+    i.take_backs.push(TakeBackIn { id: "tb".into(), goal_id: None, reason: TakeBackReason::Treat, amount: paise, on: i.today, to_spending: true, moved_on: None });
+}
+
+/// Money a treat has spent is the jar's: a goal raised after a part move never gets it too.
+#[test]
+fn a_spent_treat_is_never_also_a_goals_after_a_part_move() {
+    let i = part_moved(vec![mv(1, "2026-12-01T03:00:00Z", 2_000_000)]);
+    let (mut i, s) = resettled(&i);
+    assert_eq!(plan(&i).budget.rest_savings_paise, 7_600_000);
+    assert_eq!((assigned(&s, &FillTarget::TreatJar), assigned(&s, &goal("later"))), (100_000, 1_900_000));
+    spend(&mut i, 25_000);
+    // Emergency now needs ₹75,750 this month: all the savings but the ₹250 spent.
+    i.goals[0].target += 7_575_000;
+    i.goals[0].by = Some(date!(2026 - 12 - 31));
+    for pass in 0..3 {
+        let (next, s) = resettled(&i);
+        let p = plan(&next);
+        assert_eq!(p.budget.goals[0].this_month_paise, 7_575_000);
+        assert_eq!((assigned(&s, &FillTarget::TreatJar), assigned(&s, &goal("emergency"))), (25_000, 1_975_000), "pass {pass}: {s:?}");
+        assert_eq!((p.treat_jar.shortfall, p.treat_jar.balance_paise), (0, 0), "pass {pass}");
+        i = next;
+    }
+    // The rest of the month's move goes to Emergency, not to the jar a second time.
+    i.allocation.moves.push(mv(2, "2026-12-05T03:00:00Z", 5_600_000));
+    i.allocation.moved += 5_600_000;
+    let (_, s) = resettled(&i);
+    assert_eq!((assigned(&s, &FillTarget::TreatJar), assigned(&s, &goal("emergency"))), (25_000, 7_575_000), "{s:?}");
+}
+
+/// The jar's rest keeps its place: after the goals ahead of it, one row a move.
+#[test]
+fn the_unspent_part_of_the_line_fills_in_its_place() {
+    let mut b = budget_of(0, &[("emergency", 1_000_000, false), ("later", 500_000, false)]);
+    (b.treat_paise, b.treat_committed_paise, b.treat_fill_at) = (100_000, 25_000, 1);
+    let jar = FillTarget::TreatJar;
+    assert_eq!(fill(&b, 500_000, 0, &[]), vec![(jar.clone(), 25_000), (goal("emergency"), 475_000), (jar.clone(), 0), (goal("later"), 0)]);
+    assert_eq!(fill(&b, 1_100_000, 0, &[]), vec![(jar.clone(), 25_000), (goal("emergency"), 1_000_000), (jar.clone(), 75_000), (goal("later"), 0)]);
+    assert_eq!(fill(&b, 10_000, 0, &[])[0], (jar, 10_000), "a move that shrank gives no more than it moved");
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 256, ..ProptestConfig::default() })]
+
+    /// Whatever is moved, spent from the jar and raised after: each rupee moved goes to one place,
+    /// the jar keeps what was spent from it, and settling again changes nothing.
+    #[test]
+    fn prop_a_moved_rupee_is_assigned_once(
+        amounts in prop::collection::vec(1i64..4_000_000, 1..4),
+        spent_pct in 0i64..=100,
+        raise in 0i64..9_000_000,
+        dated in any::<bool>(),
+        later_first in any::<bool>(),
+        extra in 0i64..4_000_000,
+    ) {
+        let moves: Vec<MoveIn> = amounts.iter().enumerate().map(|(n, a)| mv(n, &format!("2026-12-0{}T03:00:00Z", n + 1), *a)).collect();
+        let (mut i, _) = resettled(&part_moved(moves));
+        let jar: i64 = i.treat.fills.iter().map(|f| f.amount).sum();
+        let spent = jar * spent_pct / 100;
+        if spent > 0 {
+            spend(&mut i, spent);
+        }
+        i.goals[0].target += raise;
+        i.goals[0].by = dated.then_some(date!(2026 - 12 - 31));
+        if later_first {
+            i.goals.swap(0, 1);
+        }
+        if extra > 0 {
+            i.allocation.moves.push(mv(9, "2026-12-08T03:00:00Z", extra));
+            i.allocation.moved += extra;
+        }
+        let (once, s) = resettled(&i);
+        let p = plan(&once);
+        let b = &p.budget;
+        for m in &i.allocation.moves {
+            let rows: Vec<&MoveShare> = s.iter().filter(|r| r.move_ref == m.move_ref).collect();
+            prop_assert!(rows.iter().map(|r| r.paise).sum::<i64>() <= m.amount);
+            for r in &rows {
+                prop_assert_eq!(rows.iter().filter(|x| x.target == r.target).count(), 1, "one row a target a move: {:?}", &rows);
+            }
+        }
+        let moved: i64 = i.allocation.moves.iter().map(|m| m.amount).sum();
+        let bills = b.card_emis_paise + b.reserve_needs_paise + b.wants_set_aside_paise;
+        let wanted = b.treat_paise + b.goals.iter().map(|g| g.this_month_paise).sum::<i64>();
+        prop_assert_eq!(s.iter().map(|r| r.paise).sum::<i64>(), wanted.min((moved - bills).max(0)), "all of it assigned, once: {:?}", &s);
+        prop_assert!(assigned(&s, &FillTarget::TreatJar) >= spent, "the jar holds what it spent");
+        prop_assert_eq!(p.treat_jar.shortfall, 0);
+        let (_, again) = resettled(&once);
+        prop_assert_eq!(again, s, "settled");
+    }
+}
+
+/// A treat's money was spent whatever became of the move that brought it: undone and recorded
+/// again, or with savings too small for a while, the jar comes back to what it gave out.
+#[test]
+fn a_spent_treat_gets_its_money_back_first() {
+    let (mut i, _) = resettled(&part_moved(vec![mv(1, "2026-12-01T03:00:00Z", 2_000_000)]));
+    spend(&mut i, 25_000);
+    i.goals[0].target += 7_575_000;
+    i.goals[0].by = Some(date!(2026 - 12 - 31));
+    let split = |i: &PlanInput| {
+        let (next, _) = resettled(i);
+        let (next, s) = resettled(&next);
+        let jar = plan(&next).treat_jar;
+        (next, assigned(&s, &FillTarget::TreatJar), assigned(&s, &goal("emergency")), jar.shortfall, jar.balance_paise)
+    };
+    // Undone: nothing moved, so nothing is in the jar, and the ₹250 is a shortfall.
+    let moves = std::mem::take(&mut i.allocation.moves);
+    let (mut undone, jar, emergency, short, balance) = split(&with_moves(i.clone(), Vec::new()));
+    assert_eq!((jar, emergency, short, balance), (0, 0, 25_000, 0));
+    // The same money recorded again.
+    undone = with_moves(undone, moves.clone());
+    let (again, jar, emergency, short, balance) = split(&undone);
+    assert_eq!((jar, emergency, short, balance), (25_000, 1_975_000, 0, 0));
+    // Less moved than was spent: never more in the jar than moved.
+    let (_, jar, emergency, short, _) = split(&with_moves(again.clone(), vec![mv(1, "2026-12-01T03:00:00Z", 10_000)]));
+    assert_eq!((jar, emergency, short), (10_000, 0, 15_000));
+    // Savings below what was spent, then back.
+    let mut low = again;
+    let allowance = low.settings.spending;
+    low.settings.spending = Some(allowance.unwrap() + 7_590_000);
+    let (mut low, jar, _, short, _) = split(&low);
+    assert_eq!((plan(&low).budget.rest_savings_paise, jar, short), (10_000, 10_000, 15_000));
+    low.settings.spending = allowance;
+    let (_, jar, emergency, short, _) = split(&low);
+    assert_eq!((jar, emergency, short), (25_000, 1_975_000, 0));
+}

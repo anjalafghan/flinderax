@@ -68,7 +68,7 @@ test("the jar: Chewy titles, Fredoka notes, amounts in Outfit", async ({ page })
 
 // One test a place, side by side: together they are the slowest walk here.
 const PAGES = {
-  "Today and Me": ["/", "/me", "/me/week", "/me/treats", "/me/health", "/me/review"],
+  "Today and Me": ["/", "/me", "/me/settings", "/me/week", "/me/treats", "/me/health", "/me/review"],
   "Money's tabs": ["/money", "/money/transactions", "/money/cards", "/money/accounts", "/money/budget"],
   "Money's other pages": ["/money/transactions/payees", "/money/fixed", "/money/goals", "/money/plan", "/money/planning"],
   "the jar": ["/joy", "/joy/slips", "/joy/slips/new", "/joy/kept", "/joy/museum"],

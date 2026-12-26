@@ -1,12 +1,13 @@
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Labelled } from "@/components/ui/labelled";
 import { MoneyInput } from "@/components/ui/money-input";
-import { Panel, pillClass } from "@/components/ui/panel";
 import { segBarClass, segItemClass } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
-import { ApiError } from "@/services/api";
+import { toast } from "@/components/ui/toast";
+import { refusalField } from "@/services/api";
 import type { CommitmentOut } from "@/services/generated";
 import { cn } from "@/utils/cn";
 import { paiseToInput } from "@/utils/money";
@@ -16,12 +17,6 @@ import { CategoryOptions } from "../transactions/CategoryOptions";
 import { todayIst } from "@/utils/day";
 import { useCreateCommitment, useUpdateCommitment, type CommitmentBody } from "./api";
 import { errorField, MONTHS, type Field } from "./words";
-
-/** The input a refusal names: the `field` of its body. */
-const fieldOf = (e: ApiError): string | null => {
-  const f = (e.data as { field?: unknown } | null)?.field;
-  return typeof f === "string" ? f : null;
-};
 
 type Cadence = "monthly" | "every" | "yearly";
 
@@ -81,7 +76,7 @@ export function PaymentForm({ payment, onDone }: { payment?: CommitmentOut; onDo
 
   // The server's refusal, placed beside its field (422), else under the form. One that looks entered
   // twice goes under the form too: this form is long, and the choice it offers is down there.
-  const refused = write.error ? (write.error instanceof ApiError && write.error.status === 422 && !write.twice ? errorField(write.error.message, fieldOf(write.error)) : { field: null, message: write.error.message }) : null;
+  const refused = write.error ? (write.twice ? { field: null, message: write.error.message } : errorField(write.error.message, refusalField(write.error))) : null;
   const errorFor = (f: Field) => (typed?.field === f ? typed.message : refused?.field === f ? refused.message : null);
 
   const submit = (e: FormEvent) => {
@@ -113,182 +108,183 @@ export function PaymentForm({ payment, onDone }: { payment?: CommitmentOut; onDo
     };
     if (bucket) body.bucket = bucket;
     if (payment) body.commitment_id = payment.commitment_id;
-    write.submit(body, onDone);
+    write.submit(body, () => {
+      toast.success(payment ? "Saved" : "Added");
+      onDone();
+    });
   };
 
   const name = payment ? `Edit ${payment.label}` : "Add a fixed payment";
   return (
-    <Panel as="div" className="surface-enter">
-      <form
-        aria-label={name}
-        onSubmit={submit}
-        // Changing anything clears the last refusal: it was about what was typed before.
-        onChange={() => {
-          setTyped(null);
-          if (write.error) write.reset();
-        }}
-        noValidate
-        className="flex flex-col gap-4"
-      >
-        <Labelled id={`${ids}-label`} label="Name" error={errorFor("label")}>
-          {(p) => <Input {...p} value={label} maxLength={100} placeholder="Rent, phone bill" onChange={(e) => setLabel(e.target.value)} />}
-        </Labelled>
-        <Labelled id={`${ids}-amount`} label="Amount (₹)" error={errorFor("amount")}>
-          {(p) => <MoneyInput {...p} value={amount} onChange={(e) => setAmount(e.target.value)} className="font-mono" />}
-        </Labelled>
-        <Labelled id={`${ids}-day`} label="Day of the month" error={errorFor("day")}>
-          {(p) => <Input {...p} inputMode="numeric" autoComplete="off" value={day} placeholder="1 to 31" onChange={(e) => setDay(e.target.value)} />}
-        </Labelled>
+    <form
+      aria-label={name}
+      onSubmit={submit}
+      // Changing anything clears the last refusal: it was about what was typed before.
+      onChange={() => {
+        setTyped(null);
+        if (write.error) write.reset();
+      }}
+      noValidate
+      className="flex flex-col gap-4"
+    >
+      <Labelled id={`${ids}-label`} label="Name" error={errorFor("label")}>
+        {(p) => <Input {...p} value={label} maxLength={100} placeholder="Rent, phone bill" onChange={(e) => setLabel(e.target.value)} />}
+      </Labelled>
+      <Labelled id={`${ids}-amount`} label="Amount (₹)" error={errorFor("amount")}>
+        {(p) => <MoneyInput {...p} value={amount} onChange={(e) => setAmount(e.target.value)} className="font-mono" />}
+      </Labelled>
+      <Labelled id={`${ids}-day`} label="Day of the month" error={errorFor("day")}>
+        {(p) => <Input {...p} inputMode="numeric" autoComplete="off" value={day} placeholder="1 to 31" onChange={(e) => setDay(e.target.value)} />}
+      </Labelled>
 
-        <div role="group" aria-label="How often" className={cn(segBarClass, "grid w-full grid-cols-3 self-stretch")}>
-          {CADENCES.map((c) => (
-            <button
-              key={c.value}
-              type="button"
-              aria-pressed={cadence === c.value}
-              className={cn(segItemClass(cadence === c.value), tall, "justify-center whitespace-normal px-2 text-center")}
-              onClick={() => {
-                setCadence(c.value);
-                // Only a monthly payment can be paid by a card (S6-T11).
-                if (c.value !== "monthly" && payer.startsWith(CARD)) setPayer("");
-              }}
-            >
-              {c.label}
-            </button>
-          ))}
-        </div>
-        {cadence === "every" && (
-          <>
-            <Labelled id={`${ids}-every`} label="Every how many months" error={errorFor("every")}>
-              {(p) => (
-                <Select {...p} value={every} onChange={(e) => setEvery(Number(e.target.value))}>
-                  {Array.from({ length: 10 }, (_, i) => i + 2).map((n) => (
-                    <option key={n} value={n}>
-                      Every {n} months
-                    </option>
-                  ))}
-                </Select>
-              )}
-            </Labelled>
-            <Labelled id={`${ids}-first`} label="First due" error={errorFor("first")}>
-              {(p) => <Input {...p} type="month" value={first} onChange={(e) => setFirst(e.target.value)} />}
-            </Labelled>
-          </>
-        )}
-        {cadence === "yearly" && (
-          <Labelled id={`${ids}-due`} label="Month it's due" error={errorFor("due")}>
+      <div role="group" aria-label="How often" className={cn(segBarClass, "grid w-full grid-cols-3 self-stretch")}>
+        {CADENCES.map((c) => (
+          <button
+            key={c.value}
+            type="button"
+            aria-pressed={cadence === c.value}
+            className={cn(segItemClass(cadence === c.value), tall, "justify-center whitespace-normal px-2 text-center")}
+            onClick={() => {
+              setCadence(c.value);
+              // Only a monthly payment can be paid by a card (S6-T11).
+              if (c.value !== "monthly" && payer.startsWith(CARD)) setPayer("");
+            }}
+          >
+            {c.label}
+          </button>
+        ))}
+      </div>
+      {cadence === "every" && (
+        <>
+          <Labelled id={`${ids}-every`} label="Every how many months" error={errorFor("every")}>
             {(p) => (
-              <Select {...p} value={dueMonth} onChange={(e) => setDueMonth(e.target.value)}>
-                <option value="">Not sure yet</option>
-                {MONTHS.map((m, i) => (
-                  <option key={m} value={i + 1}>
-                    {m}
+              <Select {...p} value={every} onChange={(e) => setEvery(Number(e.target.value))}>
+                {Array.from({ length: 10 }, (_, i) => i + 2).map((n) => (
+                  <option key={n} value={n}>
+                    Every {n} months
                   </option>
                 ))}
               </Select>
             )}
           </Labelled>
-        )}
-
-        <Labelled id={`${ids}-category`} label="Category" error={errorFor("category")}>
+          <Labelled id={`${ids}-first`} label="First due" error={errorFor("first")}>
+            {(p) => <Input {...p} type="month" value={first} onChange={(e) => setFirst(e.target.value)} />}
+          </Labelled>
+        </>
+      )}
+      {cadence === "yearly" && (
+        <Labelled id={`${ids}-due`} label="Month it's due" error={errorFor("due")}>
           {(p) => (
-            <Select
-              {...p}
-              value={category}
-              onChange={(e) => {
-                setCategory(e.target.value);
-                // A new category takes its own want or need unless one is picked again.
-                setBucket("");
-              }}
-            >
-              <CategoryOptions />
-            </Select>
-          )}
-        </Labelled>
-        <Labelled id={`${ids}-bucket`} label="Want or need" error={null}>
-          {(p) => (
-            <Select {...p} value={bucket} onChange={(e) => setBucket(e.target.value)}>
-              {BUCKETS.map((b) => (
-                <option key={b.value} value={b.value}>
-                  {b.label}
+            <Select {...p} value={dueMonth} onChange={(e) => setDueMonth(e.target.value)}>
+              <option value="">Not sure yet</option>
+              {MONTHS.map((m, i) => (
+                <option key={m} value={i + 1}>
+                  {m}
                 </option>
               ))}
             </Select>
           )}
         </Labelled>
-        <Labelled id={`${ids}-account`} label="Paid by" error={errorFor("account")}>
-          {(p) => (
-            <Select {...p} value={payer} onChange={(e) => setPayer(e.target.value)}>
-              <option value="">Not set</option>
-              <optgroup label="Accounts">
-                {(accounts.data ?? []).map((a) => (
-                  <option key={a.account_id} value={a.account_id}>
-                    {a.name}
-                  </option>
-                ))}
-              </optgroup>
-              {cadence === "monthly" && (cards.data?.cards ?? []).length > 0 && (
-                <optgroup label="Cards">
-                  {(cards.data?.cards ?? []).map((c) => (
-                    <option key={c.card_id} value={`${CARD}${c.card_id}`}>
-                      {c.card_name}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </Select>
-          )}
-        </Labelled>
-        {cadence !== "monthly" && (cards.data?.cards ?? []).length > 0 && <p className="m-0 text-body-sm text-muted-foreground">Only monthly payments can be paid by a card for now.</p>}
-        <Labelled id={`${ids}-to`} label="Goes to account" error={null}>
-          {(p) => (
-            <Select {...p} value={toAccount} onChange={(e) => setToAccount(e.target.value)}>
-              <option value="">Not set</option>
+      )}
+
+      <Labelled id={`${ids}-category`} label="Category" error={errorFor("category")}>
+        {(p) => (
+          <Select
+            {...p}
+            value={category}
+            onChange={(e) => {
+              setCategory(e.target.value);
+              // A new category takes its own want or need unless one is picked again.
+              setBucket("");
+            }}
+          >
+            <CategoryOptions />
+          </Select>
+        )}
+      </Labelled>
+      <Labelled id={`${ids}-bucket`} label="Want or need" error={null}>
+        {(p) => (
+          <Select {...p} value={bucket} onChange={(e) => setBucket(e.target.value)}>
+            {BUCKETS.map((b) => (
+              <option key={b.value} value={b.value}>
+                {b.label}
+              </option>
+            ))}
+          </Select>
+        )}
+      </Labelled>
+      <Labelled id={`${ids}-account`} label="Paid by" error={errorFor("account")}>
+        {(p) => (
+          <Select {...p} value={payer} onChange={(e) => setPayer(e.target.value)}>
+            <option value="">Not set</option>
+            <optgroup label="Accounts">
               {(accounts.data ?? []).map((a) => (
                 <option key={a.account_id} value={a.account_id}>
                   {a.name}
                 </option>
               ))}
-            </Select>
-          )}
-        </Labelled>
-        <Labelled id={`${ids}-start`} label="Starts" error={null}>
-          {(p) => <Input {...p} type="month" value={startMonth} onChange={(e) => setStartMonth(e.target.value)} />}
-        </Labelled>
-        <Labelled id={`${ids}-end`} label="Ends after" error={null}>
-          {(p) => <Input {...p} type="month" value={endMonth} onChange={(e) => setEndMonth(e.target.value)} />}
-        </Labelled>
-        <Labelled id={`${ids}-pause`} label="Pause until" error={errorFor("pause")}>
-          {(p) => <Input {...p} type="month" value={pausedUntil} onChange={(e) => setPausedUntil(e.target.value)} />}
-        </Labelled>
+            </optgroup>
+            {cadence === "monthly" && (cards.data?.cards ?? []).length > 0 && (
+              <optgroup label="Cards">
+                {(cards.data?.cards ?? []).map((c) => (
+                  <option key={c.card_id} value={`${CARD}${c.card_id}`}>
+                    {c.card_name}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+          </Select>
+        )}
+      </Labelled>
+      {cadence !== "monthly" && (cards.data?.cards ?? []).length > 0 && <p className="m-0 text-body-sm text-muted-foreground">Only monthly payments can be paid by a card for now.</p>}
+      <Labelled id={`${ids}-to`} label="Goes to account" error={null}>
+        {(p) => (
+          <Select {...p} value={toAccount} onChange={(e) => setToAccount(e.target.value)}>
+            <option value="">Not set</option>
+            {(accounts.data ?? []).map((a) => (
+              <option key={a.account_id} value={a.account_id}>
+                {a.name}
+              </option>
+            ))}
+          </Select>
+        )}
+      </Labelled>
+      <Labelled id={`${ids}-start`} label="Starts" error={null}>
+        {(p) => <Input {...p} type="month" value={startMonth} onChange={(e) => setStartMonth(e.target.value)} />}
+      </Labelled>
+      <Labelled id={`${ids}-end`} label="Ends after" error={null}>
+        {(p) => <Input {...p} type="month" value={endMonth} onChange={(e) => setEndMonth(e.target.value)} />}
+      </Labelled>
+      <Labelled id={`${ids}-pause`} label="Pause until" error={errorFor("pause")}>
+        {(p) => <Input {...p} type="month" value={pausedUntil} onChange={(e) => setPausedUntil(e.target.value)} />}
+      </Labelled>
 
-        {cadence === "monthly" && (
-          <Check id={`${ids}-spread`} checked={spread} onChange={setSpread} label="Paid in bits through the month" error={errorFor("spread")}>
-            Small payments of its category through the month pay it down, like daily autopays or travel fares.
-          </Check>
-        )}
-        {payment && (
-          <Check id={`${ids}-paused`} checked={paused} onChange={setPaused} label="Paused">
-            Nothing is kept for it while it is paused.
-          </Check>
-        )}
+      {cadence === "monthly" && (
+        <Check id={`${ids}-spread`} checked={spread} onChange={setSpread} label="Paid in bits through the month" error={errorFor("spread")}>
+          Small payments of its category through the month pay it down, like daily autopays or travel fares.
+        </Check>
+      )}
+      {payment && (
+        <Check id={`${ids}-paused`} checked={paused} onChange={setPaused} label="Paused">
+          Nothing is kept for it while it is paused.
+        </Check>
+      )}
 
-        {refused && refused.field === null && (
-          <p role="alert" className="m-0 text-body-sm text-accent-red">
-            {refused.message}
-          </p>
-        )}
-        <div className="flex flex-wrap gap-2">
-          <button type="submit" className={cn(pillClass, tall, "px-5")} disabled={write.isPending}>
-            {write.isPending ? "Saving…" : payment ? "Save" : "Add"}
-          </button>
-          <SaveAnyway write={write} />
-          <button type="button" className={cn(pillClass, tall, "px-5")} onClick={onDone}>
-            Cancel
-          </button>
-        </div>
-      </form>
-    </Panel>
+      {refused && refused.field === null && (
+        <p role="alert" className="m-0 text-body-sm text-accent-red">
+          {refused.message}
+        </p>
+      )}
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button type="button" variant="ghost" onClick={onDone}>
+          Cancel
+        </Button>
+        <SaveAnyway write={write} />
+        <Button type="submit" variant="solid" disabled={write.isPending}>
+          {write.isPending ? "Saving…" : payment ? "Save" : "Add"}
+        </Button>
+      </div>
+    </form>
   );
 }
 

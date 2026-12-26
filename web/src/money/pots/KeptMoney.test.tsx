@@ -16,7 +16,7 @@ test("Goals progress counts the cash backing each goal, never its allocation", (
     funding: { accounts: [], goals: [{ target_paise, funded_paise: 41_716, allocated_paise: 2_384_444 }] },
   } as unknown as Plan;
   render(<MemoryRouter><KeptMoney plan={p} /></MemoryRouter>);
-  const bar = screen.getByRole("progressbar", { name: "Goals funded" });
+  const bar = screen.getByRole("progressbar", { name: "Goals saved" });
   expect(bar.getAttribute("aria-valuenow")).toBe("41716");
   expect(screen.getByText("₹99,582.84 to go")).toBeTruthy();
 });

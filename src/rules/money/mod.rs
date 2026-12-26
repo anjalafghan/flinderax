@@ -290,7 +290,7 @@ pub(crate) fn plan_once(input: &PlanInput) -> Plan {
 /// [`plan_once`]'s plan with the week worked out (the final pass, F-M22).
 pub(crate) fn with_week(input: &PlanInput, mut p: Plan, forecast: bool) -> Plan {
     let period = Period::of(input.today, &input.incomes);
-    let unlocked = p.treat_jar.on.then_some(p.treat_jar.unlocked_paise);
+    let unlocked = (p.treat_jar.on || p.treat_jar.balance_paise > 0).then(|| treats::available(&p));
     p.daily = daily::check(input, &p);
     if forecast {
         funding_ahead::fill(input, &mut p);

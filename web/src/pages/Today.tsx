@@ -20,6 +20,8 @@ import { Alerts } from "@/today/Alerts";
 import { useToday } from "@/today/api";
 import { LifeLine } from "@/today/LifeLine";
 import { Spent } from "@/today/Spent";
+import { Habits } from "@/me/Habits";
+import { MonthlyPractice } from "@/me/Practice";
 import { WeekTicks } from "@/today/WeekTicks";
 
 /** Point to the next real task. What waits for an answer is asked by `ToReview`. */
@@ -74,6 +76,7 @@ export default function TodayPage() {
         </Panel>
       )}
       {query.isPending && <CardsSkeleton label="Loading today" />}
+      {((query.error && !plan) || (today.error && !today.data)) && <Habits brief />}
       {plan && (
         <>
           <h1 className="sr-only">Today</h1>
@@ -119,6 +122,8 @@ export default function TodayPage() {
             </div>
             {today.data && (
               <div className="flex min-w-0 flex-col gap-4 lg:col-span-4">
+                <Habits brief />
+                <MonthlyPractice brief />
                 <WeekTicks week={today.data.week} treatJarPaise={today.data.treat_jar_paise} />
                 {today.data.people_nudge && (
                   <Link

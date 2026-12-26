@@ -6,7 +6,7 @@ import { Placeholder } from "./Placeholder";
 /**
  * A Me tab whose page has not merged yet (This week, Month review, Treats): the tab and its path
  * are real, the page says it is coming. A page that lands adds its own route, which wins over this
- * one (a fixed segment outranks `:planned`). Any other `/me/...` goes back to Settings.
+ * one (a fixed segment outranks `:planned`). Any other `/me/...` goes back to Habits.
  */
 export default function MePlanned() {
   const { planned } = useParams();

@@ -6,6 +6,7 @@ pub mod classify;
 pub mod date_groups;
 pub mod digest;
 pub mod dates;
+pub mod habit_plan;
 pub mod health;
 pub mod ingest;
 pub mod joy_money;

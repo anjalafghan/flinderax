@@ -8,10 +8,11 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { PageTitle } from "@/components/ui/page-title";
 import type { PersonRow } from "@/services/generated";
-import { dueWords, shortDay, usePeople, usePeopleWrite } from "./api";
+import { shortDate } from "@/money/format";
+import { dueWords, usePeople, usePeopleWrite } from "./api";
 import { CIRCLES } from "./words";
 
-function AddPerson({ onDone }: { onDone: () => void }) {
+export function AddPerson({ onDone }: { onDone: () => void }) {
   const write = usePeopleWrite<{ name: string; every_days: number | null; circle: string; note?: string }>();
   const [name, setName] = useState("");
   const [every, setEvery] = useState("");
@@ -26,7 +27,7 @@ function AddPerson({ onDone }: { onDone: () => void }) {
   };
   return (
     <Panel as="div">
-      <form onSubmit={submit} className="flex flex-wrap items-end gap-3">
+      <form aria-label="Add a person" onSubmit={submit} className="flex flex-wrap items-end gap-3">
         <label className="flex min-w-40 flex-1 flex-col gap-1 text-label-sm text-muted-foreground">
           Name
           <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
@@ -68,10 +69,10 @@ function Row({ p }: { p: PersonRow }) {
   return (
     <Panel as="li" className="surface-enter flex flex-wrap items-center justify-between gap-3">
       <div className="flex min-w-0 flex-col gap-1">
-        <Link to={`/people/${p.person_id}`} className="text-card-title text-foreground no-underline hover:underline">
+        <Link to={`/people/${p.person_id}`} className="flex min-h-11 items-center text-card-title text-foreground no-underline hover:underline">
           {p.name}
         </Link>
-        <span className="text-body-sm text-muted-foreground">{p.last_contact_on ? `Last caught up ${shortDay(p.last_contact_on)}` : "Not caught up yet"}</span>
+        <span className="text-body-sm text-muted-foreground">{p.last_contact_on ? `Last caught up ${shortDate(p.last_contact_on)}` : "Not caught up yet"}</span>
         {p.note && <span className="text-body-sm text-muted-foreground">{p.note}</span>}
       </div>
       <div className="flex items-center gap-2">
@@ -125,7 +126,7 @@ export default function People() {
                   {d.name} · {d.label || d.kind}
                   {d.turns != null && ` (turns ${d.turns})`}
                 </Link>
-                <span className="text-body-sm text-muted-foreground">{d.days_away === 0 ? "today" : `${shortDay(d.next_on)} · in ${d.days_away} ${d.days_away === 1 ? "day" : "days"}`}</span>
+                <span className="text-body-sm text-muted-foreground">{d.days_away === 0 ? "today" : `${shortDate(d.next_on)} · in ${d.days_away} ${d.days_away === 1 ? "day" : "days"}`}</span>
               </Panel>
             ))}
           </ul>

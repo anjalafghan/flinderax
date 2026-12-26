@@ -8,7 +8,7 @@ import { toast } from "@/components/ui/toast";
 import { useOffline } from "@/hooks/useOffline";
 import type { EnvelopeOut, Plan, ReserveOffer } from "@/services/generated";
 import { inr, shortDate } from "../format";
-import { Sheet } from "../wants/Sheet";
+import { Sheet } from "@/components/ui/sheet";
 import { TakeBackSheet } from "../wants/TakeBackSheet";
 import { undoMoves, useCover } from "./api";
 

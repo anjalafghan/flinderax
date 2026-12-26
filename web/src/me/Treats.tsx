@@ -1,3 +1,5 @@
+import { Sheet } from "@/components/ui/sheet";
+import { ConfirmButton } from "@/components/ui/confirm-button";
 import { CardsSkeleton } from "@/components/ui/skeleton";
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -5,10 +7,12 @@ import { Link } from "react-router-dom";
 import { AskForm } from "@/components/ui/ask-form";
 import { Input } from "@/components/ui/input";
 import { PageTitle } from "@/components/ui/page-title";
-import { Panel, SectionHead, pillClass } from "@/components/ui/panel";
-import { inr } from "@/money/format";
+import { Bar, Panel, SectionHead, pillClass } from "@/components/ui/panel";
+import { Select } from "@/components/ui/select";
+import { inr, shortDate } from "@/money/format";
 import { paiseToInput } from "@/utils/money";
 import type { TreatOut, TreatsOut } from "@/services/generated";
+import { MonthlyPractice } from "./Practice";
 import { useArchiveTreat, useCancelTreat, useEnjoy, useSaveTreat, useTreatBudget, useTreatMoved, useTreatSettings, useTreats } from "./goodWeek";
 
 function Jar({ t }: { t: TreatsOut }) {
@@ -17,39 +21,44 @@ function Jar({ t }: { t: TreatsOut }) {
   const j = t.jar;
   return (
     <Panel className="flex flex-col gap-3">
-      <SectionHead as="h3" title="Treat jar" note={j.on ? `${j.good_weeks_this_period} good weeks this month` : "Off"} />
-      <p className="m-0 font-mono text-section-title tabular-nums">{inr(j.unlocked_paise)} unlocked</p>
+      <SectionHead as="h3" title="Treat jar" note={t.starts_on ? "Starts " + shortDate(t.starts_on) : j.on ? "On" : "Off"} />
+      <p className="m-0 font-metric text-section-title tabular-nums">{inr(t.available_paise)} unlocked</p>
+      {t.shortfall_paise > 0 && <p role="status" className="m-0 text-body-sm text-accent-amber">A savings correction left {inr(t.shortfall_paise)} to cover. Check your transfers. Future deposits cover this first.</p>}
+      {j.unlocked_paise > t.available_paise && <p role="status" className="m-0 text-body-sm">{inr(j.unlocked_paise)} earned in total. The reserve can cover {inr(t.available_paise)} today.</p>}
       <p className="m-0 text-body-sm text-muted-foreground">
-        {inr(j.balance_paise)} in the jar · {inr(j.locked_paise)} locked · {inr(j.line_paise)} this month
+        {inr(j.balance_paise)} in the jar · {inr(j.locked_paise)} locked
       </p>
-      <ol aria-label="How it unlocks" className="m-0 flex list-none flex-col gap-2 p-0 text-body-sm">
-        {[
-          "Each month a little of your savings goes in the jar.",
-          "Every good week unlocks a quarter of it. A good week meets two of three: gym, eating healthy, within means.",
-          "When a treat's cost is unlocked, “Enjoy it” shows next to it.",
-        ].map((step, i) => (
-          <li key={step} className="flex gap-3">
-            <span className="font-mono text-muted-foreground">{i + 1}</span>
-            {step}
-          </li>
-        ))}
-      </ol>
-      {j.on && (
-        <p className="m-0 text-body-md">
-          {j.good_weeks_this_period >= 4 ? "All four good weeks are in: this month's money is unlocked." : `${j.good_weeks_this_period} of 4 good weeks so far. The next one unlocks more.`}{" "}
-          <Link to="/me/week" className="font-semibold text-foreground underline underline-offset-4">
-            See this week
-          </Link>
-        </p>
-      )}
-      <ul className="m-0 flex list-none flex-col gap-1 p-0 text-body-sm">
-        {j.how.terms.map((term) => (
-          <li key={term.label} className="flex justify-between">
-            <span>{term.label}</span>
-            <span className="font-mono tabular-nums">{inr(term.paise)}</span>
-          </li>
-        ))}
-      </ul>
+      {(j.on || j.budget_paise > 0) && <>
+        <div className="flex flex-wrap justify-between gap-1 text-label-sm">
+          <span>Through the last completed week</span>
+          <span className="font-mono">{t.earned_percent}% earned</span>
+        </div>
+        <Bar id="treat-jar" pct={t.earned_percent} accent="emerald" />
+        <p className="m-0 text-body-sm">{inr(t.filled_paise)} added of {inr(j.line_paise)} planned this period. {j.line_paise === 0 ? "Savings priorities or a paused budget leave no new money here." : t.filled_paise === 0 ? "Your savings transfer funds the jar." : ""}</p>
+      </>}
+      <p className="m-0 text-body-sm">
+        Gym, healthy eating and staying within budget each count. A full good week meets all three.
+      </p>
+      <div className="grid grid-cols-3 gap-2" aria-label="Share of the period budget earned per week">
+        {[5,15,25].map((pct,i) => <div key={pct} className="flex flex-col gap-1 rounded-input bg-raised p-3">
+          <span className="text-label-sm">{i + 1} of 3</span>
+          <strong className="font-metric text-section-title">{pct}%</strong>
+        </div>)}
+      </div>
+      <p className="m-0 text-body-sm text-muted-foreground">Log at least one gym or healthy day for credit. The week counts when it ends. You can earn up to 100% each period and spend only what’s really saved.</p>
+      <Link to="/me/week" className="inline-flex min-h-11 items-center self-start text-body-sm font-semibold underline underline-offset-4">See this week</Link>
+      <details className="text-body-sm">
+        <summary className="min-h-11 cursor-pointer py-3">Where the money goes</summary>
+        <p>Up to ₹1,000 comes from savings after safety minimums until your safety net is full. Joy asks before changing the budget. Locked money goes to needs or savings after the last week is final. Earned money carries up to three budgets.</p>
+        <ul className="m-0 flex list-none flex-col gap-1 p-0">
+          {j.how.terms.map((term) => (
+            <li key={term.label} className="flex justify-between">
+              <span>{term.label}</span>
+              <span className="font-mono tabular-nums">{inr(term.paise)}</span>
+            </li>
+          ))}
+        </ul>
+      </details>
       {j.proposal && (
         <div className="flex flex-col gap-2 rounded-card border border-separator bg-raised p-3">
           <p className="m-0 text-body-md">{j.proposal.text}</p>
@@ -63,14 +72,19 @@ function Jar({ t }: { t: TreatsOut }) {
           </div>
         </div>
       )}
+      {budget.error && <p role="alert" className="text-body-sm text-accent-red">{budget.error.message}</p>}
       {settings.error && (
         <p role="alert" className="m-0 text-body-sm text-accent-red">
           {settings.error.message}
         </p>
       )}
+      <p className="m-0 text-body-sm text-muted-foreground">
+        {t.starts_on ? "Scheduled for your next period. Nothing moves today." : j.on ? "Pausing keeps earned money and any budget already fixed this period." :
+          j.budget_paise > 0 ? "This period is already fixed. Future deposits are off." : "Start or resume at ₹1,000 per period. A new jar begins " + shortDate(t.next_period) + "."}
+      </p>
       <div>
-        <button type="button" className={pillClass} disabled={settings.isPending} onClick={() => settings.submit({ on: !j.on })}>
-          {j.on ? "Turn it off" : "Start the treat jar"}
+        <button type="button" className={pillClass} disabled={settings.isPending} onClick={() => settings.submit({ on: !j.on && !t.starts_on })}>
+          {t.starts_on ? "Cancel scheduled start" : j.on ? "Turn it off" : "Start the treat jar"}
         </button>
       </div>
     </Panel>
@@ -113,10 +127,10 @@ function TreatForm({ editing, done }: { editing?: TreatOut; done: () => void }) 
       </label>
       <label className={field}>
         Kind
-      <select value={kind} onChange={(e) => setKind(e.target.value as "money" | "free")} className="min-h-11 rounded-input border border-separator bg-card px-3 text-body-md text-foreground">
+      <Select value={kind} onChange={(e) => setKind(e.target.value as "money" | "free")}>
         <option value="money">Costs money</option>
         <option value="free">Free</option>
-      </select>
+      </Select>
       </label>
       {kind === "money" && (
         <label className={field}>
@@ -152,34 +166,40 @@ function TreatRow({ t, unlocked }: { t: TreatOut; unlocked: number }) {
   const [editing, setEditing] = useState(false);
   return (
     <li aria-label={t.name} className="flex flex-col gap-2 border-b border-separator py-2 last:border-b-0">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <p className="m-0 text-body-md">{t.name}</p>
-          <p className="m-0 text-body-sm text-muted-foreground">
-            {t.cost_paise != null ? inr(t.cost_paise) : "Free"}
+      <div className="flex flex-wrap items-center justify-between gap-3 [overflow-wrap:anywhere]">
+        <button
+          type="button"
+          className="flex min-h-11 min-w-0 flex-1 flex-col justify-center text-left hover:bg-raised"
+          onClick={() => setEditing(true)}
+        >
+          <span className="text-body-md">{t.name}</span>
+          <span className="text-body-sm text-muted-foreground">
+            {t.cost_paise != null ? <span className="font-mono">{inr(t.cost_paise)}</span> : "Free"}
             {t.state !== "unlocked" && ` · ${t.state.locked}`}
-          </p>
-        </div>
-        <div className="flex gap-2">
-          {t.state === "unlocked" && (
-            <button type="button" data-enjoy className={pillClass} disabled={enjoy.isPending} onClick={() => enjoy.submit({ treat_id: t.id, expect_unlocked_paise: unlocked })}>
-              Enjoy it
-            </button>
-          )}
-          <button type="button" className={pillClass} onClick={() => setEditing((e) => !e)}>
-            Edit
+          </span>
+        </button>
+        {t.state === "unlocked" && (
+          <button type="button" data-enjoy className={pillClass} disabled={enjoy.isPending} onClick={() => enjoy.submit({ treat_id: t.id, expect_unlocked_paise: unlocked })}>
+            Enjoy it
           </button>
-          <button type="button" className={pillClass} disabled={archive.isPending} onClick={() => archive.submit({ treat_id: t.id })}>
-            Put away
-          </button>
-        </div>
+        )}
       </div>
       {enjoy.error && (
         <p role="alert" className="m-0 text-body-sm text-accent-red">
           {enjoy.error.message}
         </p>
       )}
-      {editing && <TreatForm editing={t} done={() => setEditing(false)} />}
+      {editing && (
+        <Sheet title={`Edit ${t.name}`} onClose={() => setEditing(false)}>
+          <TreatForm editing={t} done={() => setEditing(false)} />
+          <div className="border-t border-separator pt-4">
+            {archive.error && <p role="alert" className="text-body-sm text-accent-red">{archive.error.message}</p>}
+            <ConfirmButton className="min-h-11" disabled={archive.isPending} confirmLabel="Put this treat away?" onConfirm={() => archive.submit({ treat_id: t.id }, () => setEditing(false))}>
+              Put away
+            </ConfirmButton>
+          </div>
+        </Sheet>
+      )}
     </li>
   );
 }
@@ -190,16 +210,17 @@ export function Treats() {
   const moved = useTreatMoved();
   const cancel = useCancelTreat();
   const t = treats.data;
-  if (!t) return treats.isPending ? <CardsSkeleton label="Loading treats" /> : null;
+  if (!t) return treats.isPending ? <CardsSkeleton label="Loading treats" /> : <p role="alert">Couldn’t load Treats. <button className={pillClass} onClick={() => void treats.refetch()}>Retry</button></p>;
   return (
     <section aria-label="Treats" className="flex flex-col gap-4">
       <PageTitle title="Treats" />
-      <Jar t={t} />
+      <MonthlyPractice />
+      {(moved.error || cancel.error) && <p role="alert" className="text-body-sm text-accent-red">{(moved.error ?? cancel.error)?.message}</p>}
       {t.open.map((o) => (
         <Panel key={o.claim_id} as="div" className="flex flex-col gap-2">
-          <p className="m-0 text-body-md">{o.move_text ?? `${o.name}: enjoyed`}</p>
+          <p className="m-0 text-body-md">{o.move_text ?? (o.take_back_id ? o.name + " · Check your reserve before moving this money." : o.name + " · enjoyed")}</p>
           <div className="flex gap-2">
-            {o.take_back_id && (
+            {o.take_back_id && o.move_text && (
               <button type="button" className={pillClass} disabled={moved.isPending} onClick={() => moved.submit({ take_back_id: o.take_back_id! })}>
                 I moved it
               </button>
@@ -210,7 +231,10 @@ export function Treats() {
           </div>
         </Panel>
       ))}
+      <Jar t={t} />
       <Panel className="flex flex-col gap-2">
+        <SectionHead title="Your treats" />
+        {!t.treats.length && <p className="m-0 text-body-sm">Try a free movie night after one good week, or save for a dinner. A free treat can depend on weeks alone.</p>}
         <ul className="m-0 list-none p-0">
           {t.treats.map((x) => (
             <TreatRow key={x.id} t={x} unlocked={t.jar.unlocked_paise} />

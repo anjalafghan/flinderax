@@ -11,6 +11,7 @@ import { SoonBills } from "@/money/bills/Soon";
 import { AddTxn } from "@/money/transactions/AddTxn";
 import { Breakdown } from "@/money/transactions/Breakdown";
 import { FileMany } from "@/money/transactions/FileMany";
+import { TxnSheet } from "@/money/transactions/TxnForm";
 import { TxnRow } from "@/money/transactions/TxnRow";
 import { useTxns } from "@/money/transactions/api";
 import { todayIst } from "@/utils/day";
@@ -55,8 +56,8 @@ function dayHeading(day: string, today: string): string {
 }
 
 /**
- * Money › Spending. Payments: a month's transactions under their days, newest first; the category on a
- * row is what you tap to change it, and Add, Filter and search sit in one line above them. Summary:
+ * Money › Spending. Payments: a month's transactions under their days, newest first; the whole of a
+ * row is what you tap to open it, and Add, Filter and search sit in one line above them. Summary:
  * this pay period's breakdown. This month starts with what leaves next (`SoonBills`); "Choose several"
  * turns the rows into ticks, to file them together.
  */
@@ -79,6 +80,8 @@ export default function TransactionsPage() {
   const [filtering, setFiltering] = useState(false);
   const [limit, setLimit] = useState(PAGE);
   const [adding, setAdding] = useState(false);
+  /** The payment whose form is open, as it was tapped: it stays up if a refetch moves or drops its row. */
+  const [open, setOpen] = useState<Txn | null>(null);
   const [added, setAdded] = useState(false);
   /** The rows ticked to file together; null while not choosing. */
   const [chosen, setChosen] = useState<ReadonlySet<string> | null>(null);
@@ -141,7 +144,11 @@ export default function TransactionsPage() {
               Added.
             </p>
           )}
-          {adding && <AddTxn onClose={(done) => (setAdding(false), setAdded(done))} />}
+          {adding && (
+            <Panel as="div" className="surface-enter">
+              <AddTxn onClose={(done) => (setAdding(false), setAdded(done))} />
+            </Panel>
+          )}
           <div id="txn-filters" hidden={!filtering}>
             {filtering && (
               <div className="surface-enter grid grid-cols-2 gap-2 sm:flex">
@@ -225,7 +232,7 @@ export default function TransactionsPage() {
                             <h3 className="m-0 text-label-sm text-muted-foreground">{dayHeading(t.occurred_on.slice(0, 10), today)}</h3>
                           </li>
                         )}
-                        <TxnRow t={t} tick={chosen ? { on: chosen.has(t.txn_id), toggle: () => toggle(t.txn_id) } : undefined} />
+                        <TxnRow t={t} onOpen={setOpen} tick={chosen ? { on: chosen.has(t.txn_id), toggle: () => toggle(t.txn_id) } : undefined} />
                       </Fragment>
                     ))}
                   </ul>
@@ -241,6 +248,7 @@ export default function TransactionsPage() {
           </section>
         </>
       )}
+      {open && <TxnSheet key={open.txn_id} t={rows.find((r) => r.txn_id === open.txn_id) ?? open} onClose={() => setOpen(null)} />}
     </main>
   );
 }

@@ -1,0 +1,17 @@
+/* Keep both faces mounted. Transitions only run when the saved state changes. */
+.joy-mark { display: inline-grid; place-items: center; }
+.joy-mark > * { grid-area: 1 / 1; }
+.joy-mark > :last-child { opacity: 0; transform: scale(.56) rotate(-15deg); }
+.joy-mark[data-done="true"] > :first-child { opacity: 0; transform: scale(.8); }
+.joy-mark[data-done="true"] > :last-child { opacity: 1; transform: none; }
+.joy-meter { display: block; height: 3px; border-radius: 4px; transform-origin: left; }
+.joy-pip { transform: scale(0); }
+.joy-pip[data-done="true"] { transform: scale(1); }
+@media (prefers-reduced-motion: no-preference) {
+  .joy-mark > *, .joy-pip {
+    transition: transform 240ms cubic-bezier(.22,1.6,.35,1), opacity 150ms ease-out;
+  }
+  .joy-meter { transition: transform 240ms cubic-bezier(.2,0,0,1); }
+  button.joy-tap { transition: transform 180ms cubic-bezier(.2,1.5,.35,1), opacity 150ms ease; }
+  button.joy-tap:active:not(:disabled) { transform: scale(.93); transition-duration: 70ms; }
+}

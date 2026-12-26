@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Panel, pillClass } from "@/components/ui/panel";
 import { segBarClass, segItemClass } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
 import type { CreateTxn } from "@/services/generated";
@@ -46,63 +46,61 @@ export function AddTxn({ onClose }: { onClose: (added: boolean) => void }) {
     create.submit(body, () => onClose(true));
   };
   return (
-    <Panel as="div" className="surface-enter">
-      <form aria-label="Add a transaction" onSubmit={submit} className="flex flex-col gap-4">
-        <div className={segBarClass} role="group" aria-label="Paid or received">
-          {(["debit", "credit"] as const).map((d) => (
-            <button key={d} type="button" aria-pressed={direction === d} className={segItemClass(direction === d)} onClick={() => setDirection(d)}>
-              {d === "debit" ? "Paid" : "Received"}
-            </button>
-          ))}
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className={fieldClass}>
-            Day
-            <Input type="date" value={day} max={todayIst()} onChange={(e) => setDay(e.target.value)} />
-          </label>
-          <label className={fieldClass}>
-            Amount (₹)
-            <Input inputMode="decimal" autoComplete="off" value={amount} onChange={(e) => setAmount(e.target.value)} className="font-mono tabular-nums" />
-          </label>
-          <label className={fieldClass}>
-            Payee
-            <Input value={payee} maxLength={120} onChange={(e) => setPayee(e.target.value)} />
-          </label>
-          <label className={fieldClass}>
-            Category
-            <Select value={category} onChange={(e) => setCategory(e.target.value)}>
-              <CategoryOptions />
-            </Select>
-          </label>
-          <label className={fieldClass}>
-            Account or card
-            <Select value={target} onChange={(e) => setPicked(e.target.value)}>
-              {options.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </Select>
-          </label>
-        </div>
-        {options.length === 0 && accounts.data && cards.data && (
-          <p className="m-0 text-body-sm text-muted-foreground">Add a cash account or a card first: bank payments come by text or statement.</p>
-        )}
-        {create.error && (
-          <p role="alert" className="m-0 text-body-sm text-accent-red">
-            {create.error.message}
-          </p>
-        )}
-        <div className="flex flex-wrap gap-2">
-          <button type="submit" className={pillClass} disabled={!ready}>
-            Add
+    <form aria-label="Add a transaction" onSubmit={submit} className="flex flex-col gap-4">
+      <div className={segBarClass} role="group" aria-label="Paid or received">
+        {(["debit", "credit"] as const).map((d) => (
+          <button key={d} type="button" aria-pressed={direction === d} className={segItemClass(direction === d)} onClick={() => setDirection(d)}>
+            {d === "debit" ? "Paid" : "Received"}
           </button>
-          <SaveAnyway write={create} />
-          <button type="button" className={pillClass} onClick={() => onClose(false)}>
-            Cancel
-          </button>
-        </div>
-      </form>
-    </Panel>
+        ))}
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className={fieldClass}>
+          Day
+          <Input type="date" value={day} max={todayIst()} onChange={(e) => setDay(e.target.value)} />
+        </label>
+        <label className={fieldClass}>
+          Amount (₹)
+          <Input inputMode="decimal" autoComplete="off" value={amount} onChange={(e) => setAmount(e.target.value)} className="font-mono tabular-nums" />
+        </label>
+        <label className={fieldClass}>
+          Payee
+          <Input value={payee} maxLength={120} onChange={(e) => setPayee(e.target.value)} />
+        </label>
+        <label className={fieldClass}>
+          Category
+          <Select value={category} onChange={(e) => setCategory(e.target.value)}>
+            <CategoryOptions />
+          </Select>
+        </label>
+        <label className={fieldClass}>
+          Account or card
+          <Select value={target} onChange={(e) => setPicked(e.target.value)}>
+            {options.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </Select>
+        </label>
+      </div>
+      {options.length === 0 && accounts.data && cards.data && (
+        <p className="m-0 text-body-sm text-muted-foreground">Add a cash account or a card first: bank payments come by text or statement.</p>
+      )}
+      {create.error && (
+        <p role="alert" className="m-0 text-body-sm text-accent-red">
+          {create.error.message}
+        </p>
+      )}
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button type="button" variant="ghost" onClick={() => onClose(false)}>
+          Cancel
+        </Button>
+        <SaveAnyway write={create} />
+        <Button type="submit" variant="solid" disabled={!ready}>
+          Add
+        </Button>
+      </div>
+    </form>
   );
 }

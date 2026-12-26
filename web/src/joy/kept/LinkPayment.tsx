@@ -1,7 +1,9 @@
-import { useState } from "react";
-import { request, post } from "../api";
-import { formatINR } from "@/utils/money";
-import { shortDate } from "@/money/format";
+import { useQuery } from "@tanstack/react-query";
+import { get, post } from "../api";
+import { keptKey } from "./api";
+import { useAction } from "./useAction";
+import { CardsSkeleton } from "@/components/ui/skeleton";
+import { inr, shortDate } from "@/money/format";
 
 export interface LinkedTxn {
   txn_id: string;
@@ -24,46 +26,24 @@ export function LinkPayment({
   linked: LinkedTxn[];
   onDone: () => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const [list, setList] = useState<LinkedTxn[] | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-
-  const load = async () => {
-    setError("");
-    try {
-      setList(
-        (
-          await request<{ candidates: LinkedTxn[] }>(
-            "GET",
-            `/api/dates/history/${historyId}/candidates`,
-          )
-        ).candidates,
-      );
-    } catch {
-      setError("Couldn't load your payments. Try again.");
-    }
-  };
-  const run = async (fn: () => Promise<unknown>) => {
-    setBusy(true);
-    setError("");
-    try {
-      await fn();
-      onDone();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "That didn't work.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
+  const { busy, err, act } = useAction();
+  const q = useQuery({
+    queryKey: [...keptKey, historyId, "candidates"],
+    queryFn: () => get<{ candidates: LinkedTxn[] }>(`/api/dates/history/${historyId}/candidates`),
+  });
   const linkedIds = new Set(linked.map((t) => t.txn_id));
+  const choices = q.data?.candidates.filter((t) => !linkedIds.has(t.txn_id)) ?? [];
+  const run = (fn: () => Promise<unknown>) => act(async () => {
+    await fn();
+    onDone();
+  });
+
   const paidWith = linked.length > 0 && (
     <ul className="k-link k-link-list">
       {linked.map((t) => (
         <li key={t.txn_id}>
           <span>
-            Paid with {t.merchant || "a payment"} · {formatINR(t.amount_paise)}
+            Paid with {t.merchant || "a payment"} · {inr(t.amount_paise)}
           </span>{" "}
           <button
             type="button"
@@ -84,32 +64,24 @@ export function LinkPayment({
     </ul>
   );
   return (
-    <>
+    <div className="k-link">
       {paidWith}
-      <details
-        className="k-link"
-        open={open}
-        onToggle={(e) => {
-          const now = (e.currentTarget as HTMLDetailsElement).open;
-          setOpen(now);
-          if (now && list === null) void load();
-        }}
-      >
-        <summary
-          onClick={() => {
-            if (!open && list === null) void load();
-          }}
-        >
-          {linked.length ? "Add another payment" : "Which payment was this?"}
-        </summary>
-      {list && list.length === 0 && (
-        <p>No payments of yours around that day.</p>
+      <h4 className="k-label">{linked.length ? "Add another payment" : "Which payment was this?"}</h4>
+      {q.isPending && <CardsSkeleton label="Looking for payments" rows={[2]} />}
+      {q.isError && (
+        <p role="alert">
+          Couldn't load your payments.{" "}
+          <button type="button" className="k-btn" onClick={() => void q.refetch()}>Try again</button>
+        </p>
+      )}
+      {q.isSuccess && choices.length === 0 && (
+        <p>{linked.length ? "No other payments around that day." : "No payments of yours around that day."}</p>
       )}
       <ul className="k-link-list">
-        {(list ?? []).filter((t) => !linkedIds.has(t.txn_id)).map((t) => (
+        {choices.map((t) => (
           <li key={t.txn_id}>
             <span>
-              {t.merchant || "Payment"} · {formatINR(t.amount_paise)} · {shortDate(t.day)}
+              {t.merchant || "Payment"} · {inr(t.amount_paise)} · {shortDate(t.day)}
             </span>
             <button
               type="button"
@@ -128,8 +100,7 @@ export function LinkPayment({
           </li>
         ))}
       </ul>
-      {error && <p role="alert">{error}</p>}
-      </details>
-    </>
+      {err && <p role="alert">{err}</p>}
+    </div>
   );
 }

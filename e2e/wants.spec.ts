@@ -39,7 +39,12 @@ test("envelopes: reorder, afford by pausing, take back and move it to personal m
   await expect(envelopes.getByRole("listitem").first()).toHaveAccessibleName("Want A");
 
   // B goes above A.
-  await envelopes.getByRole("button", { name: "Move Want B up" }).click();
+  await envelopes.getByRole("button", { name: "Edit want Want B" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Move Want B up" }).click();
+  // The sheet stays open after a move.
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Move Want B up" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(envelopes.getByRole("listitem").first()).toHaveAccessibleName("Want B");
 
   // ₹4,000 now fits if the last envelope, A now, is paused; "Do this" pauses it.
@@ -55,9 +60,10 @@ test("envelopes: reorder, afford by pausing, take back and move it to personal m
   // ₹1,000 taken back out of B: the confirmation, the take back listed, then "I moved it".
   const before = await personal(page);
   const b = envelopes.getByRole("listitem", { name: "Want B" });
-  await b.getByRole("button", { name: "More for Want B" }).click();
-  await b.getByRole("button", { name: "Take back from Want B" }).click();
-  const sheet = page.getByRole("dialog", { name: "Take back from Want B" });
+  await b.getByRole("button", { name: "Edit want Want B" }).click();
+  const sheet = page.getByRole("dialog", { name: "Want B" });
+  await sheet.getByRole("button", { name: "Take back from Want B" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(1);
   await sheet.getByRole("textbox", { name: "How much" }).fill("1,000");
   await expect(sheet.getByText(/^Take ₹1,000 from Want B\? Want B is /)).toBeVisible();
   await expect(sheet.getByText("Move ₹1,000 from Kotak to HDFC")).toBeVisible();

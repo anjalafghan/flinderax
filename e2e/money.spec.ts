@@ -11,15 +11,15 @@ test("Kotak's gap, explained, answered and gone; a typed balance is checked", as
   await expect(account.getByText("₹6,839 short")).toBeVisible();
   await expect(account.getByText(`₹31,870 on ${gold.short} took ₹6,839 of goal money`)).toBeVisible();
   await page.goto("/money/budget");
-  const backup = page.locator('section[aria-labelledby="goals-h"] li').filter({ hasText: "Backup" });
+  const backup = page.getByRole("list", { name: "Goals", exact: true }).getByRole("listitem").filter({ hasText: "Backup" });
   await expect(backup).toBeVisible();
-  await expect(backup.getByText(/Back on track by/)).toHaveCount(0);
+  await expect(backup.getByText(/left to refill, estimated by/)).toHaveCount(0);
 
   // Today says so too and links to Goals, where the ways to close it are.
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Safe to spend" })).toBeVisible();
   await page.getByRole("link", { name: /₹6,839 promised to .* isn't in the bank yet/ }).click();
-  await expect(page).toHaveURL(/\/money\/goals$/);
+  await expect(page).toHaveURL(/\/money\/budget#goals$/);
   // The old /money#account-... link lands on Accounts.
   await page.goto(`/money#account-${kotak}`);
   await expect(page).toHaveURL(new RegExp(`/money/accounts#account-${kotak}$`));
@@ -37,9 +37,9 @@ test("Kotak's gap, explained, answered and gone; a typed balance is checked", as
   expect(answered.ok(), await answered.text()).toBe(true);
   await page.goto("/money/budget");
   // Backup, the lowest priority, gave its money first: it says when it is whole again.
-  await expect(backup.getByText(/Back on track by/)).toBeVisible();
+  await expect(backup.getByText(/left to refill, estimated by/)).toBeVisible();
   await expect(backup).toContainText("₹0 of ₹1,00,000");
-  const emergency = page.locator('section[aria-labelledby="goals-h"] li').filter({ hasText: "Emergency" });
+  const emergency = page.getByRole("list", { name: "Goals", exact: true }).getByRole("listitem").filter({ hasText: "Emergency" });
   await expect(emergency).toContainText("₹19,506 of ₹30,000");
   await page.goto("/money/accounts");
   await expect(account.getByText("₹6,839 short")).toHaveCount(0);

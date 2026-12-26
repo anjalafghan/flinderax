@@ -1,7 +1,7 @@
 //! Clocks. Stored instants are RFC 3339 UTC ending in `Z`; "today" is a local calendar day under an
 //! explicit UTC offset (IST is +330), never the process `TZ`.
 
-use time::{Date, Duration, OffsetDateTime, PrimitiveDateTime, UtcOffset, macros::format_description};
+use time::{Date, Duration, OffsetDateTime, UtcOffset, macros::format_description};
 
 pub fn now_utc() -> OffsetDateTime {
     OffsetDateTime::now_utc()
@@ -24,18 +24,6 @@ pub fn to_rfc3339(instant: OffsetDateTime) -> String {
         .to_offset(UtcOffset::UTC)
         .format(format_description!("[year]-[month]-[day]T[hour]:[minute]:[second]Z"))
         .expect("a UTC instant always formats")
-}
-
-/// An old app instant as the new schema stores it: `CURRENT_TIMESTAMP` text (`2026-12-09 04:34:25`,
-/// which SQLite writes in UTC) becomes `2026-12-09T04:34:25Z`; text already in that form passes
-/// through. `None` for anything else, a real calendar date and time or nothing.
-pub fn parse_old_sqlite_ts(s: &str) -> Option<String> {
-    let old = format_description!("[year]-[month]-[day] [hour]:[minute]:[second]");
-    let z = format_description!("[year]-[month]-[day]T[hour]:[minute]:[second]Z");
-    let at = PrimitiveDateTime::parse(s, old).or_else(|_| PrimitiveDateTime::parse(s, z)).ok()?;
-    let out = to_rfc3339(at.assume_utc());
-    // Exactly the two shapes, nothing the parser might also accept (a sign, a wider year).
-    (out == s || out == format!("{}Z", s.replacen(' ', "T", 1))).then_some(out)
 }
 
 /// Unix seconds as `YYYY-MM-DDTHH:MM:SSZ`.
@@ -88,20 +76,6 @@ mod tests {
         let before = local_date(now_utc(), 330);
         let today = today_local(330);
         assert!(today == before || today == before + Duration::days(1));
-    }
-
-    #[test]
-    fn old_sqlite_timestamps_become_utc_z() {
-        assert_eq!(parse_old_sqlite_ts("2026-12-09 04:34:25").as_deref(), Some("2026-12-09T04:34:25Z"));
-        assert_eq!(parse_old_sqlite_ts("2026-12-09T04:34:25Z").as_deref(), Some("2026-12-09T04:34:25Z"));
-        assert_eq!(parse_old_sqlite_ts("2024-02-29 23:59:59").as_deref(), Some("2024-02-29T23:59:59Z"));
-        for bad in [
-            "", "2026-12-09", "2026-12-09 04:34", "2026-12-09 04:34:25.123", "2026-12-09T04:34:25", "2026-12-09T04:34:25+05:30",
-            "2026-12-09 04:34:25Z", "2026-13-09 04:34:25", "2025-02-29 10:00:00", "2026-12-09 24:00:00", " 2026-12-09 04:34:25",
-            "2026-12-09 04:34:25 ", "1764000000", "yesterday", "+2026-12-09 04:34:25",
-        ] {
-            assert_eq!(parse_old_sqlite_ts(bad), None, "{bad:?}");
-        }
     }
 
     #[test]

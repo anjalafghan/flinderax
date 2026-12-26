@@ -9,7 +9,7 @@ use axum::{Extension, Json, extract::State};
 use time::{Date, Duration};
 
 use crate::{
-    db::{money::{cards::local_day_of, load_input, open_plan}, review::first_recorded_day},
+    db::{money::{cards::local_day_of, load_input_with, open_plan}, review::first_recorded_day},
     http::{auth::User, error::AppError},
     rules::{
         dates::{month_index, month_key_of_index, parse_ymd_prefix},
@@ -46,7 +46,7 @@ async fn earlier(state: &AppState, user_id: &str, incomes: &[IncomeIn], start: D
             break;
         }
         let by = (from + gone).min(last_day);
-        let input = load_input(&mut conn, user_id, by, state.utc_offset_minutes).await?;
+        let input = load_input_with(&mut conn, user_id, by, state.utc_offset_minutes, false).await?;
         let (spent_paise, spent) = shown_spent(&input, &plan_unforecast(&input).spending, from, by);
         out.push(Earlier { from, by, spent_paise, spent });
         next = from;

@@ -40,7 +40,7 @@ export function CalendarTargets() {
             <Line label="Needs goals and reserves" value={m.savings_goals_paise} />
             <Line label="Your lifestyle target" value={m.lifestyle_paise} />
             {m.treat_paise > 0 && <Line label="Treat Jar" value={m.treat_paise} />}
-            <Line label="After allocations" value={m.remaining_paise} />
+            <Line label="Left after what is promised" value={m.remaining_paise} />
           </dl>
           <h3 className="mt-4 font-semibold">Inside the lifestyle target</h3>
           <dl className="mt-3 space-y-2 text-body-sm">

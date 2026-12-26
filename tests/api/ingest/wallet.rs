@@ -254,3 +254,44 @@ async fn the_payments_api_takes_spread_paused_until_and_end_month() {
     assert_eq!(row(ids[0].clone()).await, (108_400, true, Some("2026-12".into()), None, "office_travel".into()));
     assert_eq!(row(ids[1].clone()).await, (36_000, true, None, Some("2026-12".into()), "office_travel".into()));
 }
+
+/// Several rows at once are filed exactly as one after the other: a debit filed for one row is
+/// seen by the next, and each row looks only at its own days.
+#[tokio::test]
+async fn many_rows_at_once_file_the_same_as_one_by_one() {
+    let mut results = Vec::new();
+    for at_once in [true, false] {
+        let t = super::app().await;
+        let s = person(&t).await;
+        let (w, h) = (wallet(&t, &s).await, hdfc(&t, &s).await);
+        let mut ids = Vec::new();
+        for (n, day, account, direction, category, paise) in [
+            ("d1", "2026-12-01", &h, "debit", "uncategorized", 50_000),
+            ("w1", "2026-12-01", &w, "credit", "transfer", 50_000),
+            ("d2", "2026-12-02", &h, "debit", "travel", 50_000),
+            ("d3", "2026-12-05", &h, "debit", "uncategorized", 50_000),
+            ("w2", "2026-12-08", &w, "credit", "transfer", 50_000),
+            ("d4", "2026-12-20", &h, "debit", "uncategorized", 70_000),
+            ("w3", "2026-12-21", &w, "credit", "transfer", 70_000),
+            ("d5", "2026-12-21", &h, "debit", "food", 70_000),
+        ] {
+            let id = format!("{}{n}", s.user_id);
+            sqlx::query("INSERT INTO transactions (txn_id, user_id, account_id, occurred_on, direction, amount_paise, category, source, dedupe_key) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'sms', ?1)")
+                .bind(&id).bind(&s.user_id).bind(account).bind(day).bind(direction).bind(paise).bind(category).execute(&t.db).await.unwrap();
+            ids.push(id);
+        }
+        let mut c = t.db.acquire().await.unwrap();
+        let mut filed = 0;
+        for some in if at_once { vec![ids.clone()] } else { ids.iter().map(|i| vec![i.clone()]).collect() } {
+            filed += joy::db::ingest::file_top_ups(&mut c, &s.user_id, &some).await.unwrap();
+        }
+        drop(c);
+        let mut now = Vec::new();
+        for id in &ids {
+            now.push(category(&t, id).await);
+        }
+        results.push((filed, now));
+    }
+    assert_eq!(results[0], results[1]);
+    assert_eq!(results[0].0, 3, "one debit for each top-up: {results:?}");
+}

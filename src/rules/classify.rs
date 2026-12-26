@@ -147,8 +147,14 @@ pub fn pays_card_bill(text: &str) -> bool {
 
 // ---- the statement's structure --------------------------------------------------------------
 
-/// Phrases that mark a credit on a card as a payment in. Anything else is a refund, reversal or cashback.
-const CARD_PAYMENT_PHRASES: &[&str] = &["PAYMENT", "THANK YOU", "BBPS", "NEFT", "IMPS", "UPI"];
+/// A credit on a card that came by one of these is a payment in, whatever else it says.
+/// "BPPY PYMT …" is how HDFC's card statement writes a bill paid through Bharat Bill Pay.
+const CARD_PAYMENT_RAILS: &[&str] = &["BBPS", "BPPY", "NEFT", "IMPS", "UPI"];
+/// Words that mark one too, unless it names a charge ([`CHARGE_WORDS`]). Anything else is a refund,
+/// reversal or cashback.
+const CARD_PAYMENT_WORDS: &[&str] = &["PAYMENT", "PYMT", "THANK YOU"];
+/// Words of a card's own charges: "LATE PYMT FEE WAIVER" is a charge given back, not a payment.
+const CHARGE_WORDS: &[&str] = &["FEE", "FEES", "CHARGE", "CHARGES", "WAIVER", "WAIVED", "INTEREST"];
 /// Bill payments to a card from a bank account. A bank's name alone does not make one.
 const CARD_BILL_PHRASES: &[&str] = &["CRED CLUB", "CREDIT CARD", "CC PAYMENT"];
 const CARD_ISSUERS: &[&str] = &["HDFC", "ICICI", "SBI", "AXIS", "KOTAK", "CITI", "AMEX", "HSBC", "RBL", "INDUSIND", "IDFC", "YES BANK", "STANDARD CHARTERED"];
@@ -162,10 +168,13 @@ fn has_phrase(upper: &str, phrase: &str) -> bool {
     })
 }
 
-/// A credit on a card is never income: a payment in is a transfer (a bill paid), anything else a refund.
+/// A credit on a card is never income: a payment in is a transfer (a bill paid), anything else a
+/// refund. One that says it is a refund, reversal or cashback is one, however the money came back.
 fn card_credit_category(narration: &str) -> &'static str {
     let upper = narration.to_ascii_uppercase();
-    if CARD_PAYMENT_PHRASES.iter().any(|p| has_phrase(&upper, p)) { "transfer" } else { "refund" }
+    let says = |words: &[&str]| words.iter().any(|w| has_phrase(&upper, w));
+    let paid = says(CARD_PAYMENT_RAILS) || (says(CARD_PAYMENT_WORDS) && !says(CHARGE_WORDS));
+    if paid && !is_refund_text(narration) { "transfer" } else { "refund" }
 }
 
 /// A statement's debit from a bank account that pays a credit card's bill. Not spending.

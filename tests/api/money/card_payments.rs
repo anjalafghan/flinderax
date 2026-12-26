@@ -117,6 +117,59 @@ async fn the_same_payment_reported_by_the_cards_bank_counts_once() {
     assert_eq!(figures(&t, &s, &cred).await, (342, 342));
 }
 
+/// A credit on the card as its own bank reports it.
+async fn reported(t: &TestApp, s: &Session, p: &str, id: &str, on: &str, category: &str, paise: i64) {
+    t.exec(&format!(
+        "INSERT INTO transactions (txn_id, user_id, card_id, occurred_on, direction, category, amount_paise, source, dedupe_key, created_at)
+         VALUES ('{p}{id}', '{}', '{p}cred', '{on}', 'credit', '{category}', {paise}, 'sms', '{p}{id}', '2026-12-24T07:59:00Z')", s.user_id)).await;
+}
+
+/// The app credits the card ₹3.42 more than left the bank: one payment, at the card's own figure.
+#[tokio::test]
+async fn a_credit_a_little_over_the_debit_is_the_same_payment() {
+    let (t, s, p) = setup().await;
+    let cred = format!("{p}cred");
+    let txn = plan(&t, &s).await["card_payments"][0]["txn_id"].clone();
+    post(&t, &s, "/api/money/card_payments/answer", json!({"txn_id": txn, "card_id": cred})).await;
+    // Bought since, so a payment taken off twice would show on the next bill.
+    t.exec(&format!(
+        "INSERT INTO transactions (txn_id, user_id, card_id, occurred_on, direction, category, amount_paise, source, dedupe_key, created_at)
+         VALUES ('{p}buy', '{}', '{cred}', '2026-12-23', 'debit', 'food', 600000, 'sms', '{p}buy', '2026-12-23T07:00:00Z')", s.user_id)).await;
+    let next = |plan: Value| plan["cards"].as_array().unwrap().iter().find(|c| c["card_id"] == cred.as_str()).unwrap()["next_bill_est_paise"].as_i64().unwrap();
+    let before = next(plan(&t, &s).await);
+    for category in ["transfer", "refund"] {
+        reported(&t, &s, &p, category, "2026-12-24", category, 500_042).await;
+        assert_eq!(figures(&t, &s, &cred).await, (0, 0), "{category}: the card's own ₹5,000.42 came off, not ₹4,997 or both");
+        assert_eq!(next(plan(&t, &s).await), before, "{category}");
+        let b = post(&t, &s, "/api/card/breakdown", json!({"card_id": cred})).await.json;
+        assert_eq!((b["payments"].as_array().unwrap().len(), b["payments"][0]["amount_paise"].as_i64()), (1, Some(500_042)), "{category}");
+        t.exec(&format!("DELETE FROM transactions WHERE txn_id = '{p}{category}'")).await;
+    }
+    // More than ₹5 over is another payment.
+    reported(&t, &s, &p, "far", "2026-12-24", "transfer", 499_700 + 501).await;
+    let b = post(&t, &s, "/api/card/breakdown", json!({"card_id": cred})).await.json;
+    assert_eq!(b["payments"].as_array().unwrap().len(), 2);
+}
+
+/// Two like payments a day apart, one credit: the other still counts once placed, and still asks
+/// until then.
+#[tokio::test]
+async fn one_credit_never_answers_for_two_payments() {
+    let (t, s, p) = setup().await;
+    let cred = format!("{p}cred");
+    t.exec(&format!("UPDATE card_snapshots SET outstanding_paise = 1500000 WHERE card_id = '{cred}'")).await;
+    let first = plan(&t, &s).await["card_payments"][0]["txn_id"].clone();
+    post(&t, &s, "/api/money/card_payments/answer", json!({"txn_id": first, "card_id": cred})).await;
+    reported(&t, &s, &p, "seen", "2026-12-24", "transfer", 500_000).await;
+    let again = CRED.replace("on 24-12-26", "on 23-12-26").replace("635812345251", "635812345252");
+    assert_eq!(post(&t, &s, "/api/ingest/parse", json!({ "text": again })).await.json["status"], "created");
+    let q = plan(&t, &s).await["card_payments"].clone();
+    assert_eq!(q.as_array().unwrap().len(), 1, "the credit is the first payment's: {q:#?}");
+    assert_eq!(figures(&t, &s, &cred).await.0, 1_000_000);
+    post(&t, &s, "/api/money/card_payments/answer", json!({"txn_id": q[0]["txn_id"], "card_id": cred})).await;
+    assert_eq!(figures(&t, &s, &cred).await.0, 1_000_000 - 499_700, "one at the card's figure, one at the bank's");
+}
+
 #[tokio::test]
 async fn newer_figures_win_over_the_payment() {
     let (t, s, p) = setup().await;
@@ -144,4 +197,35 @@ async fn not_my_card_changes_nothing_and_only_their_own_can_be_answered() {
     assert!(r.json["card_payments"].as_array().unwrap().is_empty());
     assert_eq!(figures(&t, &s, &format!("{p}cred")).await, (500_042, 500_042));
     assert_eq!(post(&t, &other, "/api/money/card_payments/clear", json!({"txn_id": txn})).await.status, StatusCode::NOT_FOUND);
+}
+
+/// A payment's credit read as a refund takes nothing off what was bought, in the month or the week.
+#[tokio::test]
+async fn a_payment_filed_as_a_refund_hides_no_spending() {
+    let (t, s, p) = setup().await;
+    let cred = format!("{p}cred");
+    let txn = plan(&t, &s).await["card_payments"][0]["txn_id"].clone();
+    post(&t, &s, "/api/money/card_payments/answer", json!({"txn_id": txn, "card_id": cred})).await;
+    t.exec(&format!(
+        "INSERT INTO transactions (txn_id, user_id, card_id, occurred_on, direction, category, amount_paise, source, dedupe_key, created_at)
+         VALUES ('{p}buy', '{}', '{cred}', '2026-12-24', 'debit', 'food', 600000, 'sms', '{p}buy', '2026-12-24T07:00:00Z')", s.user_id)).await;
+    reported(&t, &s, &p, "seen", "2026-12-24", "refund", 500_042).await;
+    let mut c = t.db.acquire().await.unwrap();
+    let input = joy::db::money::load_input(&mut c, &s.user_id, time::macros::date!(2026 - 12 - 24), 330).await.unwrap_or_else(|e| panic!("{}", e.1));
+    assert_eq!(input.cards.iter().find(|c| c.card_id == cred).unwrap().spent_this_period, Some(600_000));
+    assert_eq!(input.week.card_days.iter().map(|d| d.1).sum::<i64>(), 600_000, "{:?}", input.week.card_days);
+}
+
+/// The card's bank credits one payment in two parts: it counts once.
+#[tokio::test]
+async fn a_payment_credited_in_two_parts_counts_once() {
+    let (t, s, p) = setup().await;
+    let cred = format!("{p}cred");
+    let txn = plan(&t, &s).await["card_payments"][0]["txn_id"].clone();
+    post(&t, &s, "/api/money/card_payments/answer", json!({"txn_id": txn, "card_id": cred})).await;
+    t.exec(&format!("UPDATE card_snapshots SET outstanding_paise = 1500000 WHERE card_id = '{cred}'")).await;
+    reported(&t, &s, &p, "one", "2026-12-24", "transfer", 300_000).await;
+    assert_eq!(figures(&t, &s, &cred).await.0, 1_500_000 - 499_700 - 300_000, "one part alone is another payment");
+    reported(&t, &s, &p, "two", "2026-12-24", "transfer", 199_700).await;
+    assert_eq!(figures(&t, &s, &cred).await.0, 1_500_000 - 499_700);
 }

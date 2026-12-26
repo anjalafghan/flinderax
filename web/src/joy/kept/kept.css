@@ -92,6 +92,7 @@
 }
 .joy .k-photo-pick .k-btn {
   min-height: 44px;
+  padding-inline: 8px;
 }
 .joy .k-hero-now {
   display: grid;
@@ -104,7 +105,7 @@
   border-radius: 999px;
 }
 
-/* Field captions, photo tip, "More" tools, money section, add-a-date. */
+/* Field captions, photo tip, money section, add-a-date. */
 .joy .k-field-cap {
   display: block;
   margin: 10px 0 4px;
@@ -121,12 +122,6 @@
   display: inline-block;
   min-height: 44px;
   line-height: 44px;
-}
-.joy .k-more > summary {
-  cursor: pointer;
-}
-.joy .k-more[open] > summary {
-  margin-bottom: 8px;
 }
 .joy .k-add {
   margin: 14px 0 0;
@@ -162,7 +157,7 @@
 .joy #k-add:not([open]) > summary {
   display: none;
 }
-/* Mark a day: a roomy name, one-tap ideas, the optional bits folded away. */
+/* Mark a day: a roomy name, one-tap ideas, optional fields. */
 .joy .k-budget-form .k-add-title {
   width: 100%;
   max-width: 22rem;
@@ -177,11 +172,4 @@
 }
 .joy .k-add-more {
   margin: 12px 0;
-}
-.joy .k-add-more > summary {
-  cursor: pointer;
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-  color: var(--ink-soft);
 }

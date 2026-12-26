@@ -1,7 +1,7 @@
 import { PairPicker } from "../components/PairPicker";
 import { JarLoading } from "../components/JarLoading";
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   archiveSlip,
@@ -70,12 +70,14 @@ const Back = () => (
 function SlipForm({ id, view }: { id: string | null; view: FormView }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const [s, setS] = useState<FormState>(() => formToState(view));
+  const { state } = useLocation();
+  const draft = !id && state?.slipDraft;
+  const [s, setS] = useState<FormState>(() => ({ ...formToState(view), ...draft }));
   const [error, setError] = useState("");
   const [fieldErr, setFieldErr] = useState<ReturnType<typeof errorField>>(null);
   const [more, setMore] = useState(view.details_open);
   // A new slip asks for the idea, its cost and how long; the rest waits. Changing one shows it all.
-  const [extra, setExtra] = useState(id !== null);
+  const [extra, setExtra] = useState(id !== null || !!draft);
   const [folding, setFolding] = useState(false);
   const [link, setLink] = useState("");
   const [coordsOpen, setCoordsOpen] = useState(false);

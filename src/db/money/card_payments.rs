@@ -25,8 +25,9 @@ pub async fn open(conn: &mut SqliteConnection, user_id: &str, ledger: &[LedgerRo
     let from = today - Duration::days(QUESTION_DAYS);
     let mut settled = explained;
     settled.extend(sqlx::query_scalar::<_, String>("SELECT txn_id FROM card_payments WHERE user_id = ?").bind(user_id).fetch_all(&mut *conn).await?);
-    let on_cards: Vec<(Date, i64)> = sqlx::query_as::<_, (String, i64)>(
-        "SELECT occurred_on, amount_paise FROM transactions
+    let taken = cards::placed_credits(conn, user_id).await?;
+    let on_cards: Vec<(Date, i64)> = sqlx::query_as::<_, (String, String, i64)>(
+        "SELECT txn_id, occurred_on, amount_paise FROM transactions
           WHERE user_id = ? AND card_id IS NOT NULL AND direction = 'credit' AND category IN ('transfer', 'refund') AND occurred_on >= ?
           ORDER BY occurred_on, txn_id",
     )
@@ -35,7 +36,8 @@ pub async fn open(conn: &mut SqliteConnection, user_id: &str, ledger: &[LedgerRo
     .fetch_all(&mut *conn)
     .await?
     .into_iter()
-    .filter_map(|(on, amount)| Some((parse_ymd_prefix(&on)?, amount)))
+    .filter(|(txn, ..)| !taken.contains(txn))
+    .filter_map(|(_, on, amount)| Some((parse_ymd_prefix(&on)?, amount)))
     .collect();
     let rows = card_payment::unplaced(ledger, &settled, &on_cards, from, today);
     if rows.is_empty() {

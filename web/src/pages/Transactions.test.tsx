@@ -78,10 +78,12 @@ afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
-/** A row's category is its one control: it opens what can be done with the row. */
+/** A row is one button: it opens the payment's form in a sheet. */
 const openRow = (item: HTMLElement) => {
-  fireEvent.click(within(item).getByRole("button", { name: /^Category for / }));
-  return item;
+  const close = screen.queryByRole("button", { name: "Close" });
+  if (close) fireEvent.click(close);
+  fireEvent.click(within(item).getByRole("button"));
+  return screen.getByRole("dialog");
 };
 const rowNames = () => screen.getAllByRole("listitem").map((li) => li.getAttribute("aria-label"));
 
@@ -96,7 +98,7 @@ describe("Transactions", () => {
     expect(within(dinner).getByText("Example Bank · DATE FOOD")).toBeTruthy();
     expect(within(dinner).getByText("−₹450")).toBeTruthy();
     // One control on a closed row.
-    expect(within(dinner).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Category for CAFE EXAMPLE: Dates"]);
+    expect(within(dinner).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Cafe Example, ₹450, Dates"]);
     // Two payments of one day share its heading.
     expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Thu, 12 Nov", "Wed, 11 Nov", "Tue, 10 Nov", "Sun, 1 Nov"]);
     expect(within(openRow(dinner)).getByText("Statement")).toBeTruthy();
@@ -165,8 +167,7 @@ describe("Transactions", () => {
     const uts = row({ txn_id: "uts", merchant: "Indian Railways UTS", category: "travel", suggested_category: "office_travel" });
     serve([uts, ROWS[3]!]);
     renderPage(<TransactionsPage />);
-    const item = await screen.findByRole("listitem", { name: "Indian Railways UTS" });
-    openRow(item);
+    const item = openRow(await screen.findByRole("listitem", { name: "Indian Railways UTS" }));
     const chips = within(within(item).getByRole("group", { name: "Categories for Indian Railways UTS" })).getAllByRole("button");
     expect(chips[0]!.textContent).toBe("Office travel?");
     expect(within(item).getByRole("button", { name: "My travel" }).getAttribute("aria-pressed")).toBe("true");
@@ -177,9 +178,8 @@ describe("Transactions", () => {
     expect(posts[0]!.url).toBe("/api/ingest/transactions/update");
     expect(posts[0]!.body).toEqual({ txn_id: "uts", category: "office_travel" });
     expect(posts[0]!.key).toBeTruthy();
-    // Filed: the row closes and says so.
-    await waitFor(() => expect(within(item).queryByRole("group")).toBeNull());
-    expect(within(item).getByRole("button", { name: "Category for Indian Railways UTS: Office travel" })).toBeTruthy();
+    // Filed: the sheet closes and says so.
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   test("choosing a category from More… posts update with an Idempotency-Key", async () => {
@@ -293,26 +293,28 @@ describe("Transactions", () => {
     serve();
     renderPage(<TransactionsPage />);
     await screen.findByText("Tea Stall Example");
-    for (const item of screen.getAllByRole("listitem")) openRow(item);
-    expect(screen.getAllByRole("button", { name: "Delete" }).length).toBe(1);
-    const tea = screen.getByRole("listitem", { name: "TEA STALL EXAMPLE" });
+    const names = rowNames();
+    let deletes = 0;
+    for (const name of names) {
+      const sheet = openRow(screen.getByRole("listitem", { name: name! }));
+      deletes += within(sheet).queryAllByRole("button", { name: "Delete" }).length;
+    }
+    expect(deletes).toBe(1);
+    const tea = openRow(screen.getByRole("listitem", { name: "TEA STALL EXAMPLE" }));
     fireEvent.click(within(tea).getByRole("button", { name: "Delete" }));
-    expect(within(tea).getByText("Delete this transaction? Its balance change goes too.")).toBeTruthy();
     expect(posts.length).toBe(0);
-    fireEvent.click(within(tea).getByRole("button", { name: "Yes, delete" }));
+    fireEvent.click(within(tea).getByRole("button", { name: "Delete? Its balance change goes too" }));
     await waitFor(() => expect(posts.length).toBe(1));
     expect(posts[0]!.url).toBe("/api/ingest/transactions/delete");
     expect(posts[0]!.body).toEqual({ txn_id: "tea" });
     expect(posts[0]!.key).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  test("Edit fixes a hand-typed payment's amount (as typed, in rupees), day and payee in one write", async () => {
+  test("a hand-typed payment's fields are fixed in one write, and the sheet closes", async () => {
     serve();
     renderPage(<TransactionsPage />);
     const tea = openRow(await screen.findByRole("listitem", { name: "TEA STALL EXAMPLE" }));
-    // Only a row typed by hand (not a card entry) can be fixed.
-    expect(screen.getAllByRole("button", { name: "Edit" }).length).toBe(1);
-    fireEvent.click(within(tea).getByRole("button", { name: "Edit" }));
     const form = within(tea).getByRole("form", { name: "Fix TEA STALL EXAMPLE" });
     const amount = within(form).getByRole("textbox", { name: "Amount (₹)" }) as HTMLInputElement;
     expect(amount.value).toBe("120");
@@ -325,21 +327,7 @@ describe("Transactions", () => {
     expect(posts[0]!.url).toBe("/api/ingest/transactions/update");
     expect(posts[0]!.body).toEqual({ txn_id: "tea", amount: "1,250.50", occurred_on: "2026-11-11", merchant: "CORNER TEA" });
     expect(posts[0]!.key).toBeTruthy();
-    await waitFor(() => expect(within(tea).queryByRole("form")).toBeNull());
-  });
-
-  test("Edit sends only what changed, and Cancel sends nothing", async () => {
-    serve();
-    renderPage(<TransactionsPage />);
-    const tea = openRow(await screen.findByRole("listitem", { name: "TEA STALL EXAMPLE" }));
-    fireEvent.click(within(tea).getByRole("button", { name: "Edit" }));
-    fireEvent.click(within(tea).getByRole("button", { name: "Cancel" }));
-    expect(within(tea).queryByRole("form")).toBeNull();
-    fireEvent.click(within(tea).getByRole("button", { name: "Edit" }));
-    fireEvent.change(within(tea).getByRole("textbox", { name: "Amount (₹)" }), { target: { value: "99" } });
-    fireEvent.click(within(tea).getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(posts.length).toBe(1));
-    expect(posts[0]!.body).toEqual({ txn_id: "tea", amount: "99" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   test("Remember for this payee files with remember and says how many others it updated", async () => {
@@ -353,9 +341,9 @@ describe("Transactions", () => {
       return new Response("[]", { status: 200 });
     }) as unknown as typeof fetch;
     renderPage(<TransactionsPage />);
-    const item = openRow(await screen.findByRole("listitem", { name: "ZQX EXAMPLE" }));
     // No payee, nothing to remember.
-    expect(within(openRow(screen.getByRole("listitem", { name: "Unknown payee" }))).queryByRole("checkbox")).toBeNull();
+    expect(within(openRow(await screen.findByRole("listitem", { name: "Unknown payee" }))).queryByRole("checkbox")).toBeNull();
+    const item = openRow(screen.getByRole("listitem", { name: "ZQX EXAMPLE" }));
     const remember = within(item).getByRole("checkbox", { name: "Remember for this payee" }) as HTMLInputElement;
     expect(remember.checked).toBe(false);
     fireEvent.click(remember);
@@ -401,5 +389,5 @@ test("several payments are ticked and filed together; one a filter hides is not"
   fireEvent.change(screen.getByLabelText("Category for the chosen payments"), { target: { value: "food" } });
   fireEvent.click(screen.getByRole("button", { name: "File" }));
   await waitFor(() => expect(posts.map((p) => [p.url, p.body])).toEqual([["/api/ingest/transactions/file", { txn_ids: ["odd"], category: "food" }]]));
-  expect(await screen.findByRole("button", { name: /^Category for ZQX/ })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: /^ZQX Example,/i })).toBeTruthy();
 });

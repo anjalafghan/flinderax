@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 
 import { current as toasts, dismiss } from "@/components/ui/toast";
 import type { TxnRow as Txn } from "@/services/generated";
 import { renderPage } from "@/test/page";
+import { TxnForm } from "./TxnForm";
 import { TxnRow } from "./TxnRow";
 
 const realFetch = globalThis.fetch;
@@ -54,40 +56,87 @@ const base: Txn = {
   picker: null,
 };
 
-describe("Edit a hand-typed row", () => {
-  test("sends only what changed, the amount as typed (the server reads the rupees)", async () => {
+const open = (t: Txn, onDone = () => {}) => renderPage(<TxnForm t={t} onDone={onDone} />);
+const save = () => fireEvent.click(screen.getByRole("button", { name: "Save" }));
+const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+describe("A payment's row", () => {
+  test("is one button that says the payee, amount and category", () => {
+    let opened = "";
+    renderPage(<ul><TxnRow t={base} onOpen={(t) => (opened = t.txn_id)} /></ul>);
+    fireEvent.click(screen.getByRole("button", { name: "Tea Stall Example, ₹120, Eating out" }));
+    expect(opened).toBe("t1");
+  });
+});
+
+describe("Edit a hand-typed payment", () => {
+  test("one Save sends only what changed, the amount as typed (the server reads the rupees)", async () => {
     serve();
-    renderPage(<ul><TxnRow t={base} /></ul>);
-    fireEvent.click(screen.getByRole("button", { name: /^Category for / }));
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-    const form = screen.getByRole("form", { name: "Fix TEA STALL EXAMPLE" });
-    fireEvent.change(within(form).getByLabelText("Amount (₹)"), { target: { value: "150.50" } });
-    fireEvent.change(within(form).getByLabelText("Payee"), { target: { value: "CHAI EXAMPLE" } });
-    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(posts.length).toBe(1));
+    let closed = false;
+    open(base, () => (closed = true));
+    type("Amount (₹)", "150.50");
+    type("Payee", "CHAI EXAMPLE");
+    type("Category", "groceries");
+    save();
+    await waitFor(() => expect(closed).toBe(true));
+    expect(posts.length).toBe(1);
     expect(posts[0]!.url).toBe("/api/ingest/transactions/update");
-    expect(posts[0]!.body).toEqual({ txn_id: "t1", merchant: "CHAI EXAMPLE", amount: "150.50" });
+    expect(posts[0]!.body).toEqual({ txn_id: "t1", merchant: "CHAI EXAMPLE", amount: "150.50", category: "groceries" });
     expect(posts[0]!.key).toBeTruthy();
+    expect(toasts().some((n) => n.title === "Saved")).toBe(true);
   });
 
-  test("a bank row has no Edit", () => {
+  test("while typed text is unsaved, Delete waits; it asks once", async () => {
     serve();
-    renderPage(<ul><TxnRow t={{ ...base, source: "sms" }} /></ul>);
-    fireEvent.click(screen.getByRole("button", { name: /^Category for / }));
-    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    open(base);
+    const del = () => screen.getByRole("button", { name: "Delete" });
+    type("Payee", "CHAI EXAMPLE");
+    expect(screen.getByText("Save what you changed first.")).toBeTruthy();
+    expect(del().closest("fieldset")!.disabled).toBe(true);
+    type("Payee", "TEA STALL EXAMPLE");
+    expect(del().closest("fieldset")!.disabled).toBe(false);
+    fireEvent.click(del());
+    expect(posts.length).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: /^Delete\?/ }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]!.url).toBe("/api/ingest/transactions/delete");
   });
 
-  test("a hand-typed card row has no Edit: its amount comes from the card's figures", () => {
+  test("a refetch keeps what was typed", () => {
     serve();
-    renderPage(<ul><TxnRow t={{ ...base, card_id: "c1", account_id: null }} /></ul>);
-    fireEvent.click(screen.getByRole("button", { name: /^Category for / }));
-    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    function Refetched() {
+      const [paise, setPaise] = useState(base.amount_paise);
+      return (
+        <>
+          <button type="button" onClick={() => setPaise(99_900)}>Land</button>
+          <TxnForm t={{ ...base, amount_paise: paise }} onDone={() => {}} />
+        </>
+      );
+    }
+    renderPage(<Refetched />);
+    type("Amount (₹)", "150");
+    fireEvent.click(screen.getByRole("button", { name: "Land" }));
+    expect((screen.getByLabelText("Amount (₹)") as HTMLInputElement).value).toBe("150");
   });
 
-  test("Remember for this payee rides along with a re-file", async () => {
+  test("a bank payment has no fields and no Delete", () => {
     serve();
-    renderPage(<ul><TxnRow t={base} /></ul>);
-    fireEvent.click(screen.getByRole("button", { name: /^Category for / }));
+    open({ ...base, source: "sms" });
+    expect(screen.queryByRole("form")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+  });
+
+  test("a card entry's amount and day come from the card: only its payee and category change", () => {
+    serve();
+    open({ ...base, card_id: "c1", account_id: null });
+    expect(screen.queryByLabelText("Amount (₹)")).toBeNull();
+    expect(screen.queryByLabelText("Day")).toBeNull();
+    expect(screen.getByLabelText("Payee")).toBeTruthy();
+  });
+
+  test("Remember for this payee comes first and rides along with a re-file", async () => {
+    serve();
+    open({ ...base, source: "sms" });
     fireEvent.click(screen.getByRole("checkbox", { name: "Remember for this payee" }));
     fireEvent.change(screen.getByRole("combobox", { name: "Category for TEA STALL EXAMPLE" }), { target: { value: "groceries" } });
     await waitFor(() => expect(posts.length).toBe(1));
@@ -95,10 +144,20 @@ describe("Edit a hand-typed row", () => {
   });
 });
 
+test("marking a goal bought closes the form", async () => {
+  serve();
+  let closed = false;
+  open({ ...base, source: "sms", account_side: "spending", guess: "goal", picker: [
+    { pot: "goal", label: "A goal", finish: "list", write: null, options: [{ value: "g1", label: "Kite", write: { route: "goal", body: { goal_id: "g1", txn_id: "t1" } } }] },
+  ] as never }, () => (closed = true));
+  fireEvent.change(screen.getByRole("combobox", { name: "What you saved for" }), { target: { value: "g1" } });
+  save();
+  await waitFor(() => expect(closed).toBe(true));
+});
+
 test("an extra donation changes its funding only", async () => {
   serve();
-  renderPage(<ul><TxnRow t={{ ...base, category: "donation", account_side: "spending" }} /></ul>);
-  fireEvent.click(screen.getByRole("button", { name: /^Category for / }));
+  open({ ...base, source: "sms", category: "donation", account_side: "spending" });
   fireEvent.click(screen.getByRole("button", { name: /Pay from Myself/ }));
   await waitFor(() => expect(posts.length).toBe(1));
   expect(posts[0]!.body).toEqual({ txn_id: "t1", personal_extra: true });
@@ -116,9 +175,7 @@ describe("Household grocery claims", () => {
         outstanding_paise: 12000, restored_paise: 0, advanced_paise: 12000,
         candidates: choice === "repaid" ? ["t1"] : [], advances: credit ? [] : ["t1"], personal: [], unmatched: [], repayments: choice === "clear" ? ["t1"] : [],
       });
-      renderPage(<ul><TxnRow t={{ ...base, account_side: "spending", source: "sms",
-        direction: credit ? "credit" : "debit", category: credit ? "income" : "groceries" }} /></ul>);
-      fireEvent.click(screen.getByRole("button", { name: /^Category for / }));
+      open({ ...base, account_side: "spending", source: "sms", direction: credit ? "credit" : "debit", category: credit ? "income" : "groceries" });
       fireEvent.click(await screen.findByRole("button", { name: new RegExp(label) }));
       await waitFor(() => expect(posts.length).toBe(1));
       expect(posts[0]!.url).toBe("/api/money/groceries");
@@ -126,4 +183,13 @@ describe("Household grocery claims", () => {
       expect(posts[0]!.key).toBeTruthy();
     });
   }
+});
+
+test("filing a payment closes the form", async () => {
+  serve();
+  let closed = false;
+  open({ ...base, source: "sms", direction: "credit" }, () => (closed = true));
+  fireEvent.change(screen.getByLabelText("Category for TEA STALL EXAMPLE"), { target: { value: "food" } });
+  await waitFor(() => expect(closed).toBe(true));
+  expect(posts[0]?.body).toMatchObject({ txn_id: base.txn_id, category: "food" });
 });

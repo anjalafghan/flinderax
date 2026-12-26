@@ -1439,6 +1439,26 @@ pub async fn rate(db: &SqlitePool, couple: &str, id: i64, rating: Option<Option<
 
 
 
+/// The dates `user`'s habit planner may read ([`crate::rules::habit_plan::HabitOuting`]). A surprise
+/// sealed from them is left out altogether: it neither counts nor explains why a time is taken.
+pub async fn habit_outings(conn: &mut sqlx::SqliteConnection, user: &str, offset: i64, start: time::Date, end: time::Date) -> sqlx::Result<Vec<crate::rules::habit_plan::HabitOuting>> {
+    let mut rows: Vec<crate::rules::habit_plan::HabitOuting> = sqlx::query_as(
+        "SELECT h.id, a.title, date(coalesce(h.planned_at,h.picked_at) + ?2 * 60, 'unixepoch') AS day,
+            h.confirmed_at IS NOT NULL AS confirmed, h.planned_at IS NOT NULL AS timed, ((coalesce(h.planned_at,h.picked_at)/60 + ?2) % 1440) AS at_min,
+            coalesce(a.minutes,0) AS minutes, a.duration
+         FROM joy_history h JOIN couples c ON c.couple_id=h.couple_id
+         JOIN joy_activities a ON a.id=h.activity_id AND a.couple_id=h.couple_id
+         WHERE (c.user_0=?1 OR c.user_1=?1) AND h.outcome='did_it'
+           AND (h.confirmed_at IS NOT NULL OR h.planned_at IS NOT NULL)
+           AND (h.surprise=0 OR h.revealed=1 OR h.drawn_by=CASE WHEN c.user_0=?1 THEN 0 ELSE 1 END)
+           AND day BETWEEN ?3 AND ?4 ORDER BY day,at_min,h.id")
+        .bind(user).bind(offset).bind(start.to_string()).bind(end.to_string()).fetch_all(conn).await?;
+    for r in &mut rows {
+        if r.minutes <= 0 { r.minutes = crate::jar::ics::minutes_for(&r.duration); }
+    }
+    Ok(rows)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

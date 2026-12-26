@@ -46,7 +46,7 @@ const CARD = {
   pay_from_account_id: "kotak",
 };
 
-async function connect(scopes: string[] | undefined, calls: Call[]) {
+async function connect(scopes: string[] | undefined, calls: Call[], added: string[] = ["new"]) {
   const joy = new JoyClient({
     baseUrl: "http://x",
     token: "t",
@@ -54,7 +54,7 @@ async function connect(scopes: string[] | undefined, calls: Call[]) {
       const h = init.headers as Record<string, string>;
       const p = new URL(String(u)).pathname;
       calls.push({ m: init.method!, p, k: h["idempotency-key"], b: init.body ? JSON.parse(init.body as string) : undefined });
-      if (p === "/api/plan/commitment/list") return json([STORED]);
+      if (p === "/api/plan/commitment/list") return json([STORED, ...added.map((id) => ({ ...STORED, commitment_id: id }))]);
       if (p === "/api/card/get_card") return json(CARD);
       if (p === "/api/card/breakdown")
         return json({ card_id: "main", name: "Main Card", bill_split: { total_due_paise: 1000000, emi_paise: 381500, card_spending_paise: 618500, already_moved_paise: 0, to_move_paise: 618500, due_date: "2026-12-13" } });
@@ -108,6 +108,25 @@ describe("payment tools", () => {
     expect(c.p).toBe("/api/plan/commitment/create");
     expect(c.k).toBeTruthy();
     expect(c.b).toEqual({ label: "AC EMI", amount: "3,815", day_of_month: 13, bucket: "savings", frequency: "monthly", card_id: "main", end_month: "2027-01" });
+  });
+
+  test("a payment added, deleted and added again is really added: the replayed answer names one that is gone", async () => {
+    const calls: Call[] = [];
+    const { call } = await connect(["money:read", "money:write"], calls, []);
+    await call("money_payment_save", { label: "Gym", amount_rupees: "1,000", bucket: "wants", frequency: "monthly", day: 5 });
+    const [first, again] = posts(calls);
+    expect(again!.b).toEqual(first!.b);
+    expect(again!.k).not.toBe(first!.k);
+  });
+
+  test("ending a payment and setting a card's days apply every time they are asked", async () => {
+    const calls: Call[] = [];
+    const { call } = await connect(["money:read", "money:write"], calls);
+    for (let i = 0; i < 2; i++) {
+      await call("money_payment_end", { commitment_id: "ac" });
+      await call("money_card_days", { card_id: "main", statement_day: 5, due_day: 20 });
+    }
+    expect(new Set(posts(calls).map((c) => c.k)).size).toBe(4);
   });
 
   test("save takes a category, and a retry of the same new payment is keyed the same (m6, m7)", async () => {

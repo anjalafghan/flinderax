@@ -41,8 +41,8 @@ fn month(key: Date) -> JarMonthIn {
 }
 
 /// Weeks from Monday `first` on, `n` of them, `good` each.
-fn weeks(first: Date, goods: &[bool]) -> Vec<(Date, bool)> {
-    goods.iter().enumerate().map(|(k, g)| (first + Duration::weeks(k as i64), *g)).collect()
+fn weeks(first: Date, goods: &[bool]) -> Vec<(Date, i64)> {
+    goods.iter().enumerate().map(|(k, g)| (first + Duration::weeks(k as i64), if *g { 5 } else { 0 })).collect()
 }
 
 fn bud(i: &PlanInput) -> crate::rules::money::budget::Budget {

@@ -21,11 +21,12 @@ const PLACES: { place: string; path: string; tabs: [label: string, path: string]
     place: "Me",
     path: "/me",
     tabs: [
+      ["Habits", "/me"],
       ["This week", "/me/week"],
       ["Month review", "/me/review"],
       ["Treats", "/me/treats"],
       ["Health", "/me/health"],
-      ["Settings", "/me"],
+      ["Settings", "/me/settings"],
     ],
   },
 ];

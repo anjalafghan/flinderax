@@ -537,3 +537,237 @@ async fn both_days_need_both_to_say_yes() {
     let left = year(&a).await;
     assert!(both(&left).is_empty() && left["sharing"].is_null(), "{left}");
 }
+
+#[tokio::test]
+async fn practice_is_private_reversible_and_counts_distinct_days_across_a_gap() {
+    let t = crate::common::app_at(None, time::macros::datetime!(2027-01-12 04:30:00 UTC)).await;
+    let s = crate::common::real_person(&t, "practice").await;
+    let other = crate::common::real_person(&t, "practice").await;
+    let path = "/api/week/practice";
+    let auth = s.bearer();
+    let headers = [("authorization", auth.as_str())];
+    let post = |b| t.call(Method::POST, path, &headers, Some(b));
+    let plan = json!({"action":"plan","month":"2027-01","focus":"walk","cue":"After lunch","reward":"Music"});
+    assert_eq!(post(plan.clone()).await.status, StatusCode::OK);
+    let check = |day, small| json!({"action":"check","day":day,"focus":"walk","small":small});
+    for d in ["2027-01-01","2027-01-02","2027-01-02","2027-01-09"] {
+        let r = post(check(d, Some(true))).await;
+        assert_eq!(r.json["months"][0]["ready"], 0, "{}",r.text);
+    }
+    assert_eq!(post(check("2027-01-13", Some(false))).await.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(post(check("2027-01-12", Some(false))).await.json["months"][0]["ready"], 1);
+    let mut changed = plan;
+    changed["focus"] = json!("sleep");
+    assert_eq!(post(changed).await.status, StatusCode::CONFLICT);
+    let enjoy = json!({"action":"enjoy","month":"2027-01","expected":0,"undo":false});
+    assert_eq!(post(enjoy.clone()).await.json["months"][0]["ready"], 0);
+    assert_eq!(post(enjoy).await.status, StatusCode::CONFLICT);
+    assert_eq!(post(json!({"action":"enjoy","month":"2027-01","expected":1,"undo":true})).await.json["months"][0]["ready"], 1);
+    assert_eq!(post(check("2027-01-12", None)).await.json["months"][0]["ready"], 0);
+    assert_eq!(post(json!({"action":"pause","month":"2027-01","paused":true})).await.status,StatusCode::OK);
+    assert_eq!(post(check("2027-01-12", Some(true))).await.status,StatusCode::CONFLICT);
+    let theirs = t.call(Method::GET, path, &[("authorization", &other.bearer())], None).await;
+    assert_eq!(theirs.json["months"], json!([]));
+    let page = joy::db::practice::load(&mut t.db.acquire().await.unwrap(), &s.user_id, date!(2027-02-01)).await.unwrap();
+    assert!(page.days.is_empty());
+    assert_eq!(page.months[0].days, 3);
+}
+
+#[tokio::test]
+async fn personal_habits_are_private_reversible_and_independent_of_rewards() {
+    let t = app_at(None, WED).await;
+    let s = person(&t).await;
+    let other = person(&t).await;
+    let path = "/api/week/habits";
+    let before = week(&t, &s).await;
+    let create = json!({"action":"create","name":" Learn Rust ","target":3,"from_dates":false});
+    let board = ok(&t,&s,path,create.clone()).await;
+    assert_eq!(board["week"][0],"2026-12-14");
+    assert_eq!(board["habits"][0]["name"],"Learn Rust");
+    let id = &board["habits"][0]["habit_id"];
+    let check = json!({"action":"check","day":"2026-12-16","habit_id":id,"done":true});
+    for _ in 0..2 {
+        assert_eq!(ok(&t,&s,path,check.clone()).await["habits"][0]["days"],json!(["2026-12-16"]));
+    }
+    assert_eq!(week(&t,&s).await,before);
+    assert_eq!(get_as(&t,&other,path).await.json["habits"],json!([]));
+    assert_eq!(post_as(&t,&other,path,check.clone()).await.status, StatusCode::UNPROCESSABLE_ENTITY);
+    for body in [
+        create,
+        json!({"action":"edit","habit_id":id,"name":"Read","target":8}),
+        json!({"action":"check","habit_id":id,"day":"2026-12-13","done":true}),
+        json!({"action":"check","habit_id":id,"day":"2026-12-17","done":true}),
+    ] {
+        assert_eq!(post_as(&t,&s,path,body).await.status,StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    ok(&t,&s,path,json!({"action":"pause","habit_id":id,"paused":true})).await;
+    assert_eq!(post_as(&t,&s,path,check).await.status,StatusCode::UNPROCESSABLE_ENTITY);
+    ok(&t,&s,path,json!({"action":"pause","habit_id":id,"paused":false})).await;
+    let changed = ok(&t,&s,path,json!({"action":"edit","habit_id":id,"name":"Read","target":2})).await;
+    assert_eq!(changed["habits"][0]["target"],2);
+    assert_eq!(changed["habits"][0]["days"],json!(["2026-12-16"]));
+    let later = app_at(Some(t.db.clone()),datetime!(2026-12-21 04:30:00 UTC)).await;
+    assert_eq!(get_as(&later,&s,path).await.json["habits"][0]["days"],json!([]));
+    let undone = ok(&t,&s,path,json!({"action":"check","habit_id":id,"day":"2026-12-16","done":false})).await;
+    assert_eq!(undone["habits"][0]["days"],json!([]));
+}
+
+#[tokio::test]
+async fn personal_habits_count_only_visible_confirmed_local_days() {
+    let t = app_at(None, WED).await;
+    let a = person(&t).await;
+    let b = person(&t).await;
+    let path = "/api/week/habits";
+    let c = format!("dates{}", a.user_id);
+    t.exec(&format!("INSERT INTO couples (couple_id,user_0,user_1) VALUES ('{c}','{}','{}')",a.user_id,b.user_id)).await;
+    t.exec(&format!("INSERT INTO joy_activities (couple_id,title,setting,duration) VALUES ('{c}','Walk','out','2h')")).await;
+    for (time,confirmed,sealed) in [
+        ("2026-12-13 20:00", "1", 0), ("2026-12-14 08:00", "1", 0),
+        ("2026-12-15 08:00", "1", 1), ("2026-12-16 01:00", "NULL", 0),
+        ("2026-12-18 04:00", "1", 0),
+    ] {
+        t.exec(&format!("INSERT INTO joy_history (couple_id,activity_id,picked_at,outcome,drawn_by,surprise,revealed,confirmed_at)
+            VALUES ('{c}',(SELECT max(id) FROM joy_activities WHERE couple_id='{c}'),unixepoch('{time}'),'did_it',0,{sealed},0,{confirmed})")).await;
+    }
+    let create = json!({"action":"create","name":"Time together","target":1,"from_dates":true});
+    let board = ok(&t,&b,path,create.clone()).await;
+    assert_eq!(board["habits"][0]["days"],json!(["2026-12-14"]));
+    let id = &board["habits"][0]["habit_id"];
+    assert_eq!(post_as(&t,&b,path,json!({"action":"check","habit_id":id,"day":"2026-12-16","done":true})).await.status,StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(ok(&t,&a,path,create).await["habits"][0]["days"],json!(["2026-12-14","2026-12-15"]));
+    let manual = ok(&t,&b,path,json!({"action":"create","name":"Walk","target":3,"from_dates":false})).await;
+    let habit = &manual["habits"][1]["habit_id"];
+    let source:i64 = sqlx::query_scalar("SELECT id FROM joy_history WHERE surprise=1 AND couple_id=?").bind(&c).fetch_one(&t.db).await.unwrap();
+    let link=json!({"action":"link","habit_id":habit,"day":"2026-12-15","history_id":source,"linked":true});
+    assert_eq!(post_as(&t,&b,path,link.clone()).await.status,StatusCode::UNPROCESSABLE_ENTITY);
+    t.exec(&format!("UPDATE joy_history SET revealed=1 WHERE couple_id='{c}' AND surprise=1")).await;
+    let linked = ok(&t,&b,path,link).await;
+    assert_eq!(linked["habits"][1]["days"],json!(["2026-12-15"]));
+    assert_eq!(linked["habits"][1]["manual"],json!([]));
+    assert!(!get_as(&t,&a,path).await.text.contains(habit.as_str().unwrap()));
+    assert_eq!(get_as(&t,&b,path).await.json["habits"][0]["days"],json!(["2026-12-14","2026-12-15"]));
+    t.exec(&format!("UPDATE joy_history SET outcome='cancelled' WHERE couple_id='{c}' AND surprise=1")).await;
+    assert_eq!(get_as(&t,&b,path).await.json["habits"][1]["days"],json!([]));
+    assert_eq!(get_as(&t,&b,path).await.json["habits"][0]["days"],json!(["2026-12-14"]));
+}
+
+#[tokio::test]
+async fn habit_planning_rechecks_moves_and_keeps_history_across_new_year() {
+    let t = app_at(None, datetime!(2026-12-30 04:30:00 UTC)).await;
+    let s = person(&t).await;
+    let path = "/api/week/habits";
+    let board = ok(&t,&s,path,json!({"action":"create","name":"Walk","target":2,"from_dates":false,
+        "schedule":{"preferred":8,"at_min":1100,"minutes":45,"minimum":"Around the block"}})).await;
+    let id = &board["habits"][0]["habit_id"];
+    let hours = |office| json!({"action":"hours","hours":{"weekdays":127,"office":office,"start_min":540,"end_min":1080,"commute":45}});
+    let wed = ok(&t,&s,path,hours(8)).await;
+    assert_eq!(wed["habits"][0]["conflict"],"work or travel");
+    assert_eq!(wed["habits"][0]["alternatives"][0],"2026-12-31");
+    let choice = |kind:&str,to:Option<&str>|json!({"action":"choose","habit_id":id,"day":"2026-12-30","kind":kind,"destination":to});
+    let blocked = ok(&t,&s,path,hours(127)).await;
+    assert_eq!(blocked["habits"][0]["alternatives"],json!([]));
+    assert_eq!(post_as(&t,&s,path,choice("move",Some("2026-12-31"))).await.status,StatusCode::UNPROCESSABLE_ENTITY);
+    ok(&t,&s,path,hours(8)).await;
+    let moved = ok(&t,&s,path,choice("move",Some("2027-01-01"))).await;
+    assert_eq!(moved["habits"][0]["due"],false);
+    let fri = app_at(Some(t.db.clone()),datetime!(2027-01-01 04:30:00 UTC)).await;
+    assert_eq!(get_as(&fri,&s,path).await.json["habits"][0]["due"],true);
+    for kind in ["clear","rest","small"] {
+        let page = ok(&t,&s,path,choice(kind,None)).await;
+        assert_eq!(page["habits"][0]["days"],json!([]));
+    }
+    ok(&t,&s,path,json!({"action":"energy","day":"2026-12-30","low":true})).await;
+    assert_eq!(get_as(&fri,&s,path).await.json["low_energy"],false);
+    let later = app_at(Some(t.db.clone()),datetime!(2027-01-04 04:30:00 UTC)).await;
+    let edited = ok(&later,&s,path,json!({"action":"edit","habit_id":id,"name":"Jog","target":4})).await;
+    assert_eq!(edited["habits"][0]["previous"]["target"],2);
+    assert_eq!(edited["habits"][0]["previous"]["name"],"Walk");
+    assert_eq!(edited["habits"][0]["choices"][0]["kind"],"small");
+}
+
+#[tokio::test]
+async fn habit_planner_respects_sealed_and_overnight_plans_and_keeps_manual_days() {
+    let t = app_at(None,WED).await;
+    let a = person(&t).await;
+    let b = person(&t).await;
+    let path = "/api/week/habits";
+    let c = format!("plan{}",a.user_id);
+    t.exec(&format!("INSERT INTO couples (couple_id,user_0,user_1) VALUES ('{c}','{}','{}')",a.user_id,b.user_id)).await;
+    t.exec(&format!("INSERT INTO joy_activities (couple_id,title,setting,duration,minutes) VALUES ('{c}','Secret dinner','out','short',120)")).await;
+    t.exec(&format!("INSERT INTO joy_history (couple_id,activity_id,planned_at,outcome,drawn_by,surprise,revealed)
+      VALUES ('{c}',(SELECT max(id) FROM joy_activities WHERE couple_id='{c}'),unixepoch('2026-12-16 18:00'),'did_it',0,1,0)")).await;
+    let goal = json!({"action":"create","name":"Read","target":3,"from_dates":false,
+        "schedule":{"preferred":8,"at_min":30,"minutes":30,"minimum":"Read a paragraph"}});
+    let board = ok(&t,&b,path,goal).await;
+    assert_eq!(board["outings"],json!([]));
+    assert_eq!(board["habits"][0]["alternatives"][0],"2026-12-17");
+    let id=&board["habits"][0]["habit_id"];
+    t.exec(&format!("UPDATE joy_history SET revealed=1 WHERE couple_id='{c}'")).await;
+    let visible=get_as(&t,&b,path).await.json;
+    assert_eq!(visible["outings"][0]["title"],"Secret dinner");
+    assert_eq!(visible["habits"][0]["alternatives"][0],"2026-12-18");
+    ok(&t,&b,path,json!({"action":"create","name":"Us","target":1,"from_dates":true})).await;
+    let source=&visible["outings"][0]["id"];
+    let link=json!({"action":"link","habit_id":id,"history_id":source,"day":"2026-12-16","linked":true});
+    assert_eq!(post_as(&t,&b,path,link.clone()).await.status,StatusCode::UNPROCESSABLE_ENTITY);
+    t.exec(&format!("UPDATE joy_history SET planned_at=unixepoch('2026-12-16 03:00'),confirmed_at=1 WHERE couple_id='{c}'")).await;
+    ok(&t,&b,path,json!({"action":"check","habit_id":id,"day":"2026-12-16","done":true})).await;
+    let linked=ok(&t,&b,path,link).await;
+    assert_eq!(linked["habits"][0]["days"],json!(["2026-12-16"]));
+    t.exec(&format!("UPDATE joy_history SET planned_at=unixepoch('2026-12-15 03:00') WHERE couple_id='{c}'")).await;
+    assert_eq!(get_as(&t,&b,path).await.json["habits"][0]["days"],json!(["2026-12-15","2026-12-16"]));
+    let unlinked=ok(&t,&b,path,json!({"action":"link","habit_id":id,"history_id":source,"day":"2026-12-15","linked":false})).await;
+    assert_eq!(unlinked["habits"][0]["days"],json!(["2026-12-16"]));
+}
+
+/// A couple with one two-hour slip. Returns (a, b, the couple's id).
+async fn pair_with_a_slip(t: &TestApp) -> (Session, Session, String) {
+    let (a, b) = (person(t).await, person(t).await);
+    let c = format!("pair{}", a.user_id);
+    t.exec(&format!("INSERT INTO couples (couple_id,user_0,user_1) VALUES ('{c}','{}','{}')", a.user_id, b.user_id)).await;
+    t.exec(&format!("INSERT INTO joy_activities (couple_id,title,setting,duration,minutes) VALUES ('{c}','Dinner','out','short',120)")).await;
+    (a, b, c)
+}
+
+/// "Yes, we went" and then a new day for it: the date is ahead of us again, so it takes up its new
+/// time and counts for nothing until that day.
+#[tokio::test]
+async fn a_confirmed_date_moved_ahead_blocks_its_new_time_and_counts_nothing() {
+    let t = app_at(None, WED).await;
+    let (a, _, c) = pair_with_a_slip(&t).await;
+    let path = "/api/week/habits";
+    t.exec(&format!("INSERT INTO joy_history (couple_id,activity_id,planned_at,outcome,confirmed_at)
+        VALUES ('{c}',(SELECT max(id) FROM joy_activities WHERE couple_id='{c}'),unixepoch('2026-12-17 14:30'),'did_it',1)")).await;
+    ok(&t, &a, path, json!({"action":"create","name":"Us","target":1,"from_dates":true})).await;
+    let board = ok(&t, &a, path, json!({"action":"create","name":"Read","target":3,"from_dates":false,
+        "schedule":{"preferred":8,"at_min":1200,"minutes":30,"minimum":""}})).await;
+    assert_eq!(board["habits"][0]["days"], json!([]));
+    assert_eq!(board["habits"][1]["alternatives"], json!(["2026-12-18","2026-12-19","2026-12-20"]), "Thursday evening is taken");
+}
+
+/// A date kept without a time only knows when it was put in, which is not when it happened.
+#[tokio::test]
+async fn a_date_without_a_time_never_clashes() {
+    let t = app_at(None, WED).await;
+    let (a, _, c) = pair_with_a_slip(&t).await;
+    t.exec(&format!("INSERT INTO joy_history (couple_id,activity_id,picked_at,outcome,confirmed_at)
+        VALUES ('{c}',(SELECT max(id) FROM joy_activities WHERE couple_id='{c}'),unixepoch('2026-12-16 04:00'),'did_it',1)")).await;
+    let board = ok(&t, &a, "/api/week/habits", json!({"action":"create","name":"Read","target":3,"from_dates":false,
+        "schedule":{"preferred":8,"at_min":600,"minutes":30,"minimum":""}})).await;
+    assert_eq!(board["habits"][0]["due"], true);
+    assert_eq!(board["habits"][0]["conflict"], Value::Null, "{board}");
+}
+
+/// The answer to the first tap got lost and the phone asks again: the move is already made.
+#[tokio::test]
+async fn the_same_move_twice_is_one_move() {
+    let t = app_at(None, WED).await;
+    let s = person(&t).await;
+    let path = "/api/week/habits";
+    let board = ok(&t, &s, path, json!({"action":"create","name":"Read","target":3,"from_dates":false,
+        "schedule":{"preferred":8,"at_min":1200,"minutes":30,"minimum":""}})).await;
+    let to = |day: &str| json!({"action":"choose","habit_id":board["habits"][0]["habit_id"],"day":"2026-12-16","kind":"move","destination":day});
+    let first = ok(&t, &s, path, to("2026-12-18")).await;
+    assert_eq!(ok(&t, &s, path, to("2026-12-18")).await, first);
+    assert_eq!(post_as(&t, &s, path, to("2026-12-19")).await.status, StatusCode::UNPROCESSABLE_ENTITY, "undo the first move before another");
+}

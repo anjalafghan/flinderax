@@ -1,27 +1,22 @@
 import { useState } from "react";
+import { useLocation } from "react-router-dom";
 
-import { AskForm } from "@/components/ui/ask-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { MoneyInput } from "@/components/ui/money-input";
-import { Panel, SectionHead } from "@/components/ui/panel";
+import { Panel, pillClass, SectionHead } from "@/components/ui/panel";
 import { Select } from "@/components/ui/select";
+import { Sheet } from "@/components/ui/sheet";
+import { toast } from "@/components/ui/toast";
 import type { AccountOut } from "@/services/generated";
 import { moneyKeys, useAccounts, useWrite } from "../api";
 import { inr } from "../format";
 import { SaveAnyway } from "../SaveAnyway";
-import { categoryLabel } from "../transactions/categories";
-import { CategoryOptions } from "../transactions/CategoryOptions";
+import { cn } from "@/utils/cn";
+import { AccountSheet, FilingFields } from "./AccountSheet";
+import { accountDetails, KINDS } from "./accountWords";
 import { percentToBps } from "./percent";
-
-const KINDS = [
-  { value: "bank", label: "Bank account" },
-  { value: "wallet", label: "Wallet" },
-  { value: "cash", label: "Cash" },
-  { value: "fd", label: "Fixed deposit" },
-  { value: "rd", label: "Recurring deposit" },
-] as const;
 
 const ROLES = [
   { value: "spending", label: "Spending" },
@@ -29,35 +24,7 @@ const ROLES = [
   { value: "other", label: "Neither" },
 ] as const;
 
-const kindLabel = (kind: string) => KINDS.find((k) => k.value === kind)?.label ?? kind;
-
-/** What a wallet's texts call it and what its payments are, as the server takes them. */
-interface Filing {
-  text_names: string;
-  default_category: string;
-}
-
-function FilingFields({ id, f, set }: { id: string; f: Filing; set: (f: Filing) => void }) {
-  return (
-    <>
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor={`${id}-names`}>Its texts call it</Label>
-        <Input id={`${id}-names`} value={f.text_names} onChange={(e) => set({ ...f, text_names: e.target.value })} placeholder="RWallet, IRCTC eWallet" />
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor={`${id}-category`}>Its payments are</Label>
-        <Select id={`${id}-category`} value={f.default_category} onChange={(e) => set({ ...f, default_category: e.target.value })}>
-          <option value="">As each one reads</option>
-          <CategoryOptions />
-        </Select>
-      </div>
-    </>
-  );
-}
-
 const useCreateAccount = () => useWrite<Record<string, string | boolean | number>, { account_id: string }>("/api/account/create", [moneyKeys.accounts]);
-const useUpdateAccount = () =>
-  useWrite<{ account_id: string; text_names: string | null; default_category: string | null }>("/api/account/update", [moneyKeys.accounts]);
 
 const RENEWALS = [
   { value: "payout", label: "Pay out at maturity" },
@@ -112,7 +79,10 @@ function AddAccount({ onDone }: { onDone: () => void }) {
       if (f.dates) body.purpose = "dates";
       if (!f.locked) body.locked = false;
     }
-    create.submit(body, onDone);
+    create.submit(body, () => {
+      toast.success("Saved");
+      onDone();
+    });
   };
   return (
     <form onSubmit={submit} noValidate aria-label="Add account" className="flex flex-col gap-3">
@@ -213,7 +183,7 @@ function AddAccount({ onDone }: { onDone: () => void }) {
       )}
       <div className="flex flex-wrap justify-end gap-2">
         <SaveAnyway write={create} />
-        <Button type="submit" disabled={create.isPending}>
+        <Button type="submit" variant="solid" disabled={create.isPending}>
           Add account
         </Button>
       </div>
@@ -221,85 +191,61 @@ function AddAccount({ onDone }: { onDone: () => void }) {
   );
 }
 
-function AccountRow({ a }: { a: AccountOut }) {
-  const [editing, setEditing] = useState(false);
-  const [f, setF] = useState<Filing>({ text_names: a.text_names ?? "", default_category: a.default_category ?? "" });
-  const update = useUpdateAccount();
-  const save = (e: React.FormEvent) => {
-    e.preventDefault();
-    update.submit({ account_id: a.account_id, text_names: f.text_names.trim() || null, default_category: f.default_category || null }, () => setEditing(false));
-  };
+function AccountRow({ a, onOpen }: { a: AccountOut; onOpen: () => void }) {
   return (
-    <li aria-label={a.name} className="flex flex-col gap-2 py-3">
-      <div className="flex items-baseline justify-between gap-3">
-        <div className="min-w-0">
-          <p className="m-0 truncate text-body-md font-medium text-foreground">{a.name}</p>
-          <p className="m-0 text-body-sm text-muted-foreground">
-            {kindLabel(a.kind)}
-            {a.last_4_digits ? ` ending ${a.last_4_digits}` : ""}
-            {a.text_names ? `, texts call it ${a.text_names}` : ""}
-            {a.default_category ? `, payments are ${categoryLabel(a.default_category)}` : ""}
-          </p>
-        </div>
+    <li aria-label={a.name}>
+      <button type="button" aria-haspopup="dialog" aria-label={`Edit ${a.name}`} onClick={onOpen} className="flex min-h-14 w-full items-baseline justify-between gap-3 py-3 text-left hover:bg-raised">
+        <span className="flex min-w-0 flex-col">
+          <span className="truncate text-body-md font-medium text-foreground">{a.name}</span>
+          <span className="break-words text-body-sm text-muted-foreground">{accountDetails(a)}</span>
+        </span>
         {typeof a.balance_paise === "number" && <span className="shrink-0 font-mono tabular-nums text-body-md">{inr(a.balance_paise)}</span>}
-      </div>
-      {!editing && (
-        <div>
-          <Button variant="secondary" aria-label={`Edit ${a.name}`} onClick={() => setEditing(true)}>
-            Edit
-          </Button>
-        </div>
-      )}
-      {editing && (
-        <form onSubmit={save} noValidate aria-label={`Edit ${a.name}`} className="flex flex-col gap-3">
-          <FilingFields id={`edit-${a.account_id}`} f={f} set={setF} />
-          {update.error && (
-            <p role="alert" className="m-0 text-body-sm text-accent-red">
-              {update.error.message}
-            </p>
-          )}
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="ghost" onClick={() => setEditing(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={update.isPending}>
-              Save
-            </Button>
-          </div>
-        </form>
-      )}
+      </button>
     </li>
   );
 }
 
 /**
- * Accounts: each one and its balance, and a new one. A wallet (a railway wallet) is found by the
- * names its texts call it, since they print no digits; its payments are spending, and money into it
- * is a top-up of your own.
+ * Under Money › Accounts: every account as a row that opens it, and a new one. A wallet (a railway
+ * wallet) is found by the names its texts call it, since they print no digits; its payments are
+ * spending, and money into it is a top-up of your own. A link to `#new-account` opens the new one.
  */
-/** Under Money › Accounts: a new account, and what an account is called and used for. Both wait to be asked, since the page already shows every account and its balance. */
 export function AccountsSection() {
   const { data: accounts } = useAccounts();
+  const { hash, key } = useLocation();
+  const [adding, setAdding] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+  // Each arrival by such a link opens it once: adjusted while drawing, not in an effect.
+  const [seen, setSeen] = useState<string | null>(null);
+  if (hash === "#new-account" && seen !== key) {
+    setSeen(key);
+    setAdding(true);
+  }
+  const open = accounts?.find((a) => a.account_id === openId);
   return (
     <section id="add-account" aria-labelledby="add-account-h" className="flex scroll-mt-4 flex-col gap-3">
       <SectionHead id="add-account-h" title="Add or edit an account" />
       <Panel as="div" className="flex flex-col gap-4">
         {accounts && accounts.length === 0 && <p className="m-0 text-body-md text-muted-foreground">No accounts yet. Add your bank account.</p>}
-        <AskForm label="Add an account" id="new-account">
-          {(close) => <AddAccount onDone={close} />}
-        </AskForm>
         {accounts && accounts.length > 0 && (
-          <AskForm label="Edit an account" plus={false}>
-            {() => (
-              <ul className="m-0 flex list-none flex-col divide-y divide-separator p-0">
-                {accounts.map((a) => (
-                  <AccountRow key={a.account_id} a={a} />
-                ))}
-              </ul>
-            )}
-          </AskForm>
+          <ul className="m-0 flex list-none flex-col divide-y divide-separator p-0">
+            {accounts.map((a) => (
+              <AccountRow key={a.account_id} a={a} onOpen={() => setOpenId(a.account_id)} />
+            ))}
+          </ul>
         )}
+        <div id="new-account">
+          <button type="button" aria-haspopup="dialog" className={cn(pillClass, "min-h-11 px-5")} onClick={() => setAdding(true)}>
+            Add an account
+          </button>
+        </div>
       </Panel>
+      {adding && (
+        <Sheet title="Add an account" onClose={() => setAdding(false)}>
+          <AddAccount onDone={() => setAdding(false)} />
+        </Sheet>
+      )}
+      {open && <AccountSheet account={open} onDone={() => setOpenId(null)} />}
     </section>
   );
 }

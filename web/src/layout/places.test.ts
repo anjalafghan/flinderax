@@ -9,7 +9,7 @@ describe("places", () => {
       ["Us", "/joy"],
       ["Me", "/me"],
     ]);
-    expect(JAR_TABS.map((t) => t.label)).toEqual(["Jar", "Slips", "Kept", "Museum", "Calendar", "Regulars", "Middle"]);
+    expect(JAR_TABS.map((t) => t.label)).toEqual(["Jar", "Slips", "Kept", "Museum", "Calendar", "Year", "Regulars", "Middle"]);
   });
   test("each place has its own tab colour", () => {
     expect(PLACES.map((p) => [p.label, p.tint])).toEqual([
@@ -35,9 +35,9 @@ describe("places", () => {
     expect(jarTabFor("/joy")?.label).toBe("Jar");
     expect(jarTabFor("/joy/")?.label).toBe("Jar");
     expect(jarTabFor("/joy/slips/new")?.label).toBe("Slips");
-    expect(jarTabFor("/joy/year/2026/3")?.label).toBe("Calendar");
+    expect(jarTabFor("/joy/year/2026/3")?.label).toBe("Year");
     expect(placeLabel("/joy/kept")).toBe("Us · Kept");
-    expect(placeLabel("/me")).toBe("Me · Settings");
+    expect(placeLabel("/me")).toBe("Me · Habits");
   });
   test("each place has its tabs, in the owner's order", () => {
     expect(MONEY_TABS.map((t) => [t.label, t.to])).toEqual([
@@ -49,11 +49,12 @@ describe("places", () => {
     ]);
     expect(US_TABS.map((t) => t.label)).toEqual([...JAR_TABS.map((t) => t.label), "People"]);
     expect(ME_TABS.map((t) => [t.label, t.to])).toEqual([
+      ["Habits", "/me"],
       ["This week", "/me/week"],
       ["Month review", "/me/review"],
       ["Treats", "/me/treats"],
       ["Health", "/me/health"],
-      ["Settings", "/me"],
+      ["Settings", "/me/settings"],
     ]);
     expect(subTabsFor("/")).toEqual([]);
     expect(subTabsFor("/nowhere")).toEqual([]);
@@ -73,7 +74,7 @@ describe("places", () => {
     expect(subTabFor("/joy/slips")?.label).toBe("Slips");
     expect(subTabsFor("/me/review")).toBe(ME_TABS);
     expect(subTabFor("/me/review")?.label).toBe("Month review");
-    expect(subTabFor("/me")?.label).toBe("Settings");
+    expect(subTabFor("/me")?.label).toBe("Habits");
     expect(subTabFor("/me/health")?.label).toBe("Health");
     expect(placeLabel("/money/goals")).toBe("Money · Budget");
   });

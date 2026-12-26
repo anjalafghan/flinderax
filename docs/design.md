@@ -67,7 +67,7 @@ The scale is a set of Tailwind utilities (`text-<name>` carries size, line heigh
 | `text-section-title` | Outfit | 18/24 600, -0.2 | card titles, greetings |
 | `text-card-title` | Outfit | 16/22 600, -0.1 | small card titles |
 | `text-body-md` | Poppins | 14/20 400 | body |
-| `text-body-sm` | Poppins | 12/16 400 | captions, secondary lines |
+| `text-body-sm` | Poppins | 12/16 400 (13/18 under 768px) | captions, secondary lines |
 | `text-label-md` | Poppins | 13/18 600 | nav, row names, buttons |
 | `text-label-sm` | Josefin Sans | 13/16 600 | eyebrows, chips, dates (a button is Poppins) |
 | `text-metric-xl` + `font-metric` | Outfit | 26/32 700 | KPI figures |
@@ -146,7 +146,11 @@ uses the couple's own latest kept-date photo, or none.
 
 - **A page is for reading.** Add and edit forms open from one button (`AskForm`), which reads "Close" while open.
   Destructive buttons sit inside Edit or behind "Tidy up", never beside a figure.
-- **A row has one control.** On Spending it is the category; what else can be done opens under it.
+- **A row is one button.** It opens that record's one form in the sheet (`components/ui/sheet.tsx`), the same form the round + opens. Never two sheets at once.
+- **Every feature is at most 3 taps from any page** (`e2e/reach.spec.ts`, `e2e/taps.spec.ts`).
+- **In a sheet:** no card around the form; Save is solid, on the right, and says "Saved"; other actions come under a line, the one that deletes last, and wait while something typed is unsaved (`OtherActions`, `useTyped`). It closes by its cross, Escape, Back, a tap outside or a pull down, and asks first when something was typed.
+- **A long page has its parts in a row that stays on screen** (`money/PartsNav.tsx`, on Budget). A long list is drawn in batches.
+- **Small pink words** in Us use `--stamp-word`: blush in the dark, red in light mode, where blush is too pale to read.
 - **Long lists are cut** (8 to 40 rows) with "Show more", and finished dates in Kept are diary lines that open.
 - **Loading keeps the page's shape:** `CardsSkeleton` / `PanelSkeleton`; the jar's outline (`JarLoading`) in Us.
   Never a blank page or a line of "Loading…".

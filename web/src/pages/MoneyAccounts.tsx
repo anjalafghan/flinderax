@@ -1,6 +1,6 @@
 import { CardsSkeleton } from "@/components/ui/skeleton";
 import { useEffect } from "react";
-import { useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 
 import { buttonClass } from "@/components/ui/button-class";
 import { Panel } from "@/components/ui/panel";
@@ -42,9 +42,9 @@ export default function MoneyAccountsPage() {
                 </h1>
                 <p className="m-0 text-body-sm text-muted-foreground">what each rupee is for</p>
               </div>
-              <a href="#new-account" className={buttonClass({ variant: "outline", size: "sm" })}>
+              <Link to="#new-account" className={buttonClass({ variant: "outline", size: "sm" })}>
                 Add an account
-              </a>
+              </Link>
             </div>
             {plan.data.accounts.map((a) => (
               <EarmarkBar

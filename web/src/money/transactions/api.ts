@@ -15,11 +15,12 @@ export const txnKeys = {
   spending: ["transactions", "spending"] as const,
 };
 
-export const useTxns = (month: string) =>
-  useQuery({
+export const monthQuery = (month: string) => ({
     queryKey: txnKeys.month(month),
     queryFn: () => api.get<TxnRow[]>(`/api/ingest/transactions?month=${month}`).then((r) => r.data),
   });
+
+export const useTxns = (month: string) => useQuery(monthQuery(month));
 
 /** This pay period's breakdown, summed by the server (`GET /api/ingest/spending`). */
 export const useSpending = () =>

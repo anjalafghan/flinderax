@@ -23,7 +23,7 @@ export const useCommitments = () =>
     queryFn: () => api.get<CommitmentOut[]>("/api/plan/commitment/list").then((r) => r.data),
   });
 
-const refreshed = [commitmentKeys.all] as const;
+const refreshed = [commitmentKeys.all, ["bills"]] as const;
 
 export const useCreateCommitment = () => useWrite<CommitmentBody, IdOut>("/api/plan/commitment/create", refreshed);
 export const useUpdateCommitment = () => useWrite<CommitmentBody>("/api/plan/commitment/update", refreshed);

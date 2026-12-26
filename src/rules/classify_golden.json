@@ -137,7 +137,7 @@ stmt credit card true | UPI-A B-AB@OKICICI-KKBK0001234-612345678954-PAYMENT FROM
 stmt debit card false | UPI-AMAZON-AMAZON@AXISBANK-UTIB0000114-612345678910-REFUND => rail - category - refund true own_name false
 stmt debit card true | UPI-AMAZON-AMAZON@AXISBANK-UTIB0000114-612345678910-REFUND => rail - category - refund true own_name false
 stmt credit card false | UPI-AMAZON-AMAZON@AXISBANK-UTIB0000114-612345678910-REFUND => rail - category refund refund true own_name false
-stmt credit card true | UPI-AMAZON-AMAZON@AXISBANK-UTIB0000114-612345678910-REFUND => rail - category transfer refund true own_name false
+stmt credit card true | UPI-AMAZON-AMAZON@AXISBANK-UTIB0000114-612345678910-REFUND => rail - category refund refund true own_name false
 stmt debit card false | UPI-ASHA STORES-Q123456789@YBL-YESB0YBLUPI-612345678902-UPI => rail - category - refund false own_name false
 stmt debit card true | UPI-ASHA STORES-Q123456789@YBL-YESB0YBLUPI-612345678902-UPI => rail - category - refund false own_name false
 stmt credit card false | UPI-ASHA STORES-Q123456789@YBL-YESB0YBLUPI-612345678902-UPI => rail - category - refund false own_name false

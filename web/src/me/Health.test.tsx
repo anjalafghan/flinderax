@@ -86,8 +86,9 @@ describe("Health", () => {
     const list = await screen.findByRole("list", { name: "Recent weight readings" });
     const rows = within(list).getAllByRole("listitem");
     expect(rows.map((r) => r.textContent)).toEqual(["13 Sep 2026 · 70.5 kg", "13 Mar 2026 · 71.2 kg", "13 Sep 2025 · 72.0 kg"]);
-    fireEvent.click(screen.getByRole("button", { name: "Tidy up weight readings" }));
-    const del = within(rows[1]!).getByRole("button", { name: "Delete weight reading from 13 Mar 2026" });
+    fireEvent.click(within(rows[1]!).getByRole("button", { name: /71.2 kg/ }));
+    const sheet = screen.getByRole("dialog", { name: "Weight on 13 Mar 2026" });
+    const del = within(sheet).getByRole("button", { name: "Delete" });
     fireEvent.click(del);
     // The first tap only asks.
     expect(posts.length).toBe(0);

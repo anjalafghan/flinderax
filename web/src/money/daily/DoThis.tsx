@@ -2,7 +2,7 @@ import { statementDifference } from "../cards/statement";
 import { NetTransfer } from "../pots/NetTransfer";
 import { ChevronRight } from "lucide-react";
 import { Link } from "react-router-dom";
-import { Sheet } from "../wants/Sheet";
+import { Sheet } from "@/components/ui/sheet";
 import { useId, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 

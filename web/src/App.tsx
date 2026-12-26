@@ -1,3 +1,4 @@
+import { AddProvider } from "@/add/AddButton";
 import { lazy, Suspense, useEffect } from "react";
 import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 
@@ -21,17 +22,13 @@ const TodayPage = lazy(loadToday);
 const MoneyPage = lazy(loadMoney);
 const CardsPage = lazy(() => import("./pages/Cards"));
 const CardDetailPage = lazy(() => import("./pages/CardDetail"));
-const sub = (name: "MoneyFixedPage" | "MoneyGoalsPage" | "MoneyPlanPage") =>
-  lazy(() => import("./pages/MoneySubPages").then((m) => ({ default: m[name] })));
-const FixedPage = sub("MoneyFixedPage");
-const GoalsPage = sub("MoneyGoalsPage");
-const PlanPage = sub("MoneyPlanPage");
 const TransactionsPage = lazy(loadSpending);
 const PayeesPage = lazy(() => import("./pages/Payees"));
 const MoneyAccountsPage = lazy(() => import("./pages/MoneyAccounts"));
 const PlanningPage = lazy(() => import("./money/planning/PlanningPage"));
 const MoneyBudgetPage = lazy(() => import("./pages/MoneyBudget"));
-const MePage = lazy(loadMe);
+const SettingsPage = lazy(loadMe);
+const HabitsPage = lazy(() => import("./me/Habits"));
 const WeekPage = lazy(() => import("./me/pages").then((m) => ({ default: m.WeekPage })));
 const TreatsPage = lazy(() => import("./me/pages").then((m) => ({ default: m.TreatsPage })));
 const MePlanned = lazy(() => import("./pages/MePlanned"));
@@ -72,6 +69,7 @@ function App() {
 
   return (
     <SectionTheme>
+      <AddProvider>
       <div className={showTabs ? "relative isolate pb-[calc(4.75rem+env(safe-area-inset-bottom))] lg:pb-0 lg:pl-60" : undefined}>
         <Suspense fallback={<PageSkeleton />}>
           <Routes>
@@ -95,11 +93,12 @@ function App() {
               <Route path="/money/budget" element={<MoneyBudgetPage />} />
               <Route path="/money/transactions" element={<TransactionsPage />} />
               <Route path="/money/transactions/payees" element={<PayeesPage />} />
-              <Route path="/money/fixed" element={<FixedPage />} />
-              <Route path="/money/goals" element={<GoalsPage />} />
-              <Route path="/money/plan" element={<PlanPage />} />
+              <Route path="/money/fixed" element={<Navigate replace to="/money/budget#bills" />} />
+              <Route path="/money/goals" element={<Navigate replace to="/money/budget#goals" />} />
+              <Route path="/money/plan" element={<Navigate replace to="/money/budget#pay" />} />
               <Route path="/joy/*" element={<DatesApp />} />
-              <Route path="/me" element={<MePage />} />
+              <Route path="/me" element={<HabitsPage />} />
+              <Route path="/me/settings" element={<SettingsPage />} />
               <Route path="/me/week" element={<WeekPage />} />
               <Route path="/me/treats" element={<TreatsPage />} />
               <Route path="/me/health" element={<HealthPage />} />
@@ -114,6 +113,7 @@ function App() {
       </div>
       {showTabs && <TabBar />}
       <Toaster />
+      </AddProvider>
     </SectionTheme>
   );
 }

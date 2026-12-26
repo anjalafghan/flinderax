@@ -1,35 +1,25 @@
 import { CardsSkeleton } from "@/components/ui/skeleton";
 import { CardMath } from "@/money/cards/CardMath";
-import { useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 
-import { ConfirmButton } from "@/components/ui/confirm-button";
-
-import { Kpi, BackLink, Panel, pillClass } from "@/components/ui/panel";
-import { cn } from "@/utils/cn";
+import { Kpi, BackLink, Panel } from "@/components/ui/panel";
 import { formatPaiseFixed } from "@/utils/money";
-import { CardForm } from "@/money/cards/CardForm";
-import { Emis } from "@/money/cards/Emis";
 import { Payments } from "@/money/cards/Payments";
-import { Pending } from "@/money/cards/Pending";
+import { CardActions } from "@/money/cards/CardActions";
 import { History } from "@/money/cards/History";
-import { SnapshotForm } from "@/money/cards/SnapshotForm";
-import { readWhen, useBreakdown, useCard, useDeleteCard, useHistory } from "@/money/cards/api";
+import { readWhen, useBreakdown, useCard, useCards } from "@/money/cards/api";
 import { LimitUsed } from "@/money/cards/LimitUsed";
 
 /**
  * One card: what it owes (its latest outstanding less the payments since), the statement due and what is not yet billed as
- * the plan has them, when its figure was read; then today's figures and the history.
+ * the plan has them, when its figure was read; then what can be done with it, and its history.
  */
 export default function CardDetailPage() {
   const { id = "" } = useParams();
   const card = useCard(id);
   const breakdown = useBreakdown(id);
-  const history = useHistory(id);
+  const cards = useCards();
   const b = breakdown.data;
-  const navigate = useNavigate();
-  const del = useDeleteCard();
-  const [editing, setEditing] = useState(false);
   return (
     <main id="main" tabIndex={-1} className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 px-4 py-6 md:px-8 md:py-8">
       <BackLink to="/money/cards">Cards</BackLink>
@@ -47,16 +37,6 @@ export default function CardDetailPage() {
                 {card.data.last_4_digits && ` · •• ${card.data.last_4_digits}`}
               </p>
             </header>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" className={cn(pillClass, "min-h-11 px-4")} onClick={() => setEditing((v) => !v)} aria-expanded={editing}>
-                Edit card
-              </button>
-            </div>
-            {del.error && (
-              <p role="alert" className="m-0 text-body-sm text-accent-red">
-                {del.error.message}
-              </p>
-            )}
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
               <Kpi label="Owed" value={formatPaiseFixed(card.data.last_total_due_paise)} />
               <Kpi label={b?.evidence?.projected_due ? "Projected due":"Statement due"} value={b ? formatPaiseFixed(b.due_now_paise) : "…"} />
@@ -66,24 +46,8 @@ export default function CardDetailPage() {
             {b?.evidence && <CardMath card={b}/>}
             <LimitUsed owedPaise={card.data.last_total_due_paise} limitPaise={card.data.credit_limit_paise} />
           </Panel>
-          {editing && (
-            <>
-              <CardForm card={card.data} onDone={() => setEditing(false)} />
-              <div className="flex justify-end">
-                <ConfirmButton
-                  disabled={del.isPending}
-                  confirmLabel="Delete this card? Its EMIs, figures and charges go too. End or move the payments it pays first."
-                  onConfirm={() => del.submit({ card_id: id }, () => navigate("/money/cards"))}
-                >
-                  Delete card
-                </ConfirmButton>
-              </div>
-            </>
-          )}
+          <CardActions front={card.data} cards={cards.data?.cards ?? [card.data]} />
           {b && <Payments payments={b.payments ?? []} />}
-          {history.data && <SnapshotForm cardId={id} isFirst={history.data.histories.length === 0} />}
-          {b && <Emis cardId={id} emis={b.emis ?? []} />}
-          {b && <Pending cardId={id} charges={b.pending_charges ?? []} stalePaise={b.stale_pending_paise ?? 0} />}
           <History cardId={id} />
         </>
       )}

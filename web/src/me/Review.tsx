@@ -4,7 +4,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { PageTitle } from "@/components/ui/page-title";
 import { Kpi, Panel, SectionHead, pillClass } from "@/components/ui/panel";
 import { against } from "@/money/format";
-import { formatINR } from "@/utils/money";
+import { inr } from "@/money/format";
 import { useReview } from "./api";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -19,7 +19,7 @@ function Row({ label, paise, note }: { label: string; paise: number; note?: stri
         {label}
         {note && <span className="block text-label-sm text-muted-foreground">{note}</span>}
       </th>
-      <td className="py-2 text-right font-mono text-body-md tabular-nums">{formatINR(paise)}</td>
+      <td className="py-2 text-right font-mono text-body-md tabular-nums">{inr(paise)}</td>
     </tr>
   );
 }
@@ -55,7 +55,7 @@ export default function Review() {
                 ["Moved to savings", r.moved_to_savings_paise, r.before?.moved_to_savings_paise],
               ] as const
             ).map(([label, now, then]) => (
-              <Kpi key={label} label={label} value={formatINR(now)} note={then == null ? undefined : `${against(now, then)} the period before`} />
+              <Kpi key={label} label={label} value={inr(now)} note={then == null ? undefined : `${against(now, then)} the period before`} />
             ))}
           </section>
           <div className="grid gap-3 md:grid-cols-2">
@@ -91,7 +91,7 @@ export default function Review() {
                 <table className="w-full border-collapse">
                   <tbody>
                     {r.goals.map((g) => (
-                      <Row key={g.name} label={g.name} paise={g.added_paise} note={`${formatINR(g.saved_paise)} of ${formatINR(g.target_paise)}`} />
+                      <Row key={g.name} label={g.name} paise={g.added_paise} note={`${inr(g.saved_paise)} of ${inr(g.target_paise)}`} />
                     ))}
                   </tbody>
                 </table>

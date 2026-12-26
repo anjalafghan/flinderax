@@ -2518,6 +2518,30 @@ export type FoodNudge = { day: string, text: string,
  */
 orders: number, };
 
+export type Practice = { today: string, months: Array<PracticeMonth>, days: Array<PracticeDay>, };
+
+export type HabitOuting = { id: number, day: string, title: string, confirmed: boolean, at_min: number, minutes: number, linked: Array<string>, };
+
+export type HabitHours = { weekdays: number, office: number, start_min: number, end_min: number, commute: number, };
+
+export type HabitSchedule = { preferred: number, at_min: number, minutes: number, minimum: string, };
+
+export type HabitChoice = { day: string, kind: string, destination: string | null, };
+
+export type HabitHistory = { name: string, target: number, paused: boolean, days: Array<string>, };
+
+export type PersonalHabit = { habit_id: string, name: string, target: number, from_dates: boolean, paused: boolean, schedule: HabitSchedule, days: Array<string>, manual: Array<string>, choices: Array<HabitChoice>, previous: HabitHistory | null, due: boolean, conflict: string | null, alternatives: Array<string>, };
+
+export type HabitBoard = { today: string, week: Array<string>, habits: Array<PersonalHabit>, outings: Array<HabitOuting>, hours: HabitHours | null, low_energy: boolean, };
+
+export type HabitAction = { "action": "create", name: string, target: number, from_dates: boolean, schedule?: HabitSchedule, } | { "action": "edit", habit_id: string, name: string, target: number, schedule?: HabitSchedule, } | { "action": "pause", habit_id: string, paused: boolean, } | { "action": "check", habit_id: string, day: string, done: boolean, } | { "action": "link", habit_id: string, history_id: number, day: string, linked: boolean, } | { "action": "choose", habit_id: string, day: string, kind: string, destination: string | null, } | { "action": "hours", hours: HabitHours, } | { "action": "energy", day: string, low: boolean, };
+
+export type PracticeMonth = { month: string, focus: string, cue: string, reward: string, paused: boolean, enjoyed: number, days: number, ready: number, };
+
+export type PracticeDay = { day: string, small: boolean, };
+
+export type PracticeAction = { "action": "plan", month: string, focus: string, cue: string, reward: string, } | { "action": "pause", month: string, paused: boolean, } | { "action": "check", day: string, focus: string, small: boolean | null, } | { "action": "enjoy", month: string, expected: number, undo: boolean, };
+
 export type TickBody = { 
 /**
  * `YYYY-MM-DD`.
@@ -2600,7 +2624,7 @@ coming: Array<CalendarDate>, };
 
 export type TreatJarOut = { 
 /**
- * The jar has started (`since` on or before this period).
+ * The jar is enabled and has started.
  */
 on: boolean, 
 /**
@@ -2637,7 +2661,7 @@ from_label: string, text: string, };
 
 export type TreatKind = "money" | "free";
 
-export type TreatsOut = { jar: TreatJarOut, treats: Array<TreatOut>, open: Array<OpenTreat>, };
+export type TreatsOut = { available_paise: number, shortfall_paise: number, earned_percent: number, filled_paise: number, starts_on: string | null, next_period: string, jar: TreatJarOut, treats: Array<TreatOut>, open: Array<OpenTreat>, };
 
 export type TreatOut = { id: string, name: string, kind: TreatKind, cost_paise: number | null, unlock_weeks: number | null, unlock_jar_paise: number | null, state: TreatState, last_enjoyed: string | null, };
 

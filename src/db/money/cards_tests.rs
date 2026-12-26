@@ -263,6 +263,26 @@ async fn card_spends_pay_down_a_want_the_card_pays() {
     assert_eq!((card.planned_paid, card.paid_payments.clone()), (244_400, vec!["claude".to_string()]));
 }
 
+/// A card whose only row this pay period is a refund: its readings still say what was spent.
+#[tokio::test]
+async fn a_refund_alone_does_not_hide_what_the_readings_show() {
+    let db = crate::test_support::db().await;
+    for q in [
+        "INSERT INTO users (user_id, user_name, user_password, user_role) VALUES ('u', 'u', 'x', 'user')",
+        "INSERT INTO cards (card_id, user_id, card_name, card_bank, card_primary_color, card_secondary_color) VALUES ('main', 'u', 'Main Card', 'ACME', 1, 2)",
+        "INSERT INTO income_sources (income_id, user_id, label, amount_paise, day_of_month, created_at) VALUES ('pay', 'u', 'Pay', 10000000, 1, '2026-11-01T10:00:00Z')",
+        "INSERT INTO transactions (txn_id, user_id, occurred_on, direction, amount_paise, category, card_id, source, dedupe_key) VALUES
+            ('back', 'u', '2026-12-05', 'credit', 100000, 'refund', 'main', 'sms', 'k1')",
+        "INSERT INTO card_snapshots (snapshot_id, card_id, total_due_paise, outstanding_paise, is_starting, created_at) VALUES
+            ('s1', 'main', 0, 0, 0, '2026-11-30T06:00:00Z'), ('s2', 'main', 0, 500000, 0, '2026-12-10T06:00:00Z')",
+    ] {
+        sqlx::query(q).execute(&db).await.unwrap();
+    }
+    let mut c = db.acquire().await.unwrap();
+    let input = crate::db::money::load_input(&mut c, "u", date!(2026 - 12 - 16), IST).await.map_err(|e| e.1).unwrap();
+    assert_eq!(input.cards[0].spent_this_period, Some(500_000));
+}
+
 #[tokio::test]
 async fn only_new_activity_changes_the_estimate_and_a_late_alert_does_not_repeat_it() {
     let mut c = card_with(&[("2026-10-05T04:30:00Z", 10_000)], "2026-10-01T00:00:00Z").await;

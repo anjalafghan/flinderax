@@ -2,7 +2,7 @@ import { statementDifference } from "./statement";
 import { Link } from "react-router-dom";
 import type { CardOut, LedgerAction } from "@/services/generated";
 import { inr, shortDate } from "../format";
-import { Sheet } from "../wants/Sheet";
+import { Sheet } from "@/components/ui/sheet";
 
 /** The action and its explanation use the same plan, even for a bill still building up. */
 export function BillSheet({ card, ledger, home, onClose }: {

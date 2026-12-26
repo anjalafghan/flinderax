@@ -38,7 +38,7 @@ function BillRow({ line }: { line: BillLine }) {
             {line.put_off && bill.commitment_id && (
               <button
                 type="button"
-                className="text-body-sm text-muted-foreground underline-offset-4 transition-colors duration-180 ease-state hover:text-foreground hover:underline disabled:opacity-60"
+                className="inline-flex min-h-11 items-center text-body-sm text-muted-foreground underline-offset-4 transition-colors duration-180 ease-state hover:text-foreground hover:underline disabled:opacity-60"
                 aria-label={`${line.put_off}: put ${bill.label} off a month`}
                 disabled={putOff.isPending}
                 onClick={() => putOff.submit({ id: bill.commitment_id! })}
@@ -85,7 +85,7 @@ export function BillsPanel() {
   const { data, error } = useBillsOverview();
   const [view, setView] = useState<"list" | "month">("list");
   return (
-    <section id="bills" aria-labelledby="bills-h" className="flex scroll-mt-24 flex-col gap-3">
+    <section id="bills" aria-labelledby="bills-h" className="flex scroll-mt-32 flex-col gap-3">
       <SectionHead id="bills-h" title="Bills and fixed payments" note="next 30 days" />
       {error && <Panel role="alert">{error.message}</Panel>}
       {data && (

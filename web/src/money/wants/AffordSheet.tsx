@@ -11,7 +11,7 @@ import { HowLine } from "../HowLine";
 import { inr } from "../format";
 import { SaveAnyway } from "../SaveAnyway";
 import { useAfford, useAffordApply, useBought } from "./api";
-import { Sheet } from "./Sheet";
+import { Sheet } from "@/components/ui/sheet";
 
 /** "14.5" (% a year) -> 1450 basis points; a rate, not money. Blank is a no-cost EMI. */
 function bps(text: string): number {

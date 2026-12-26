@@ -1,8 +1,9 @@
 // The Money place's reads and writes. Every write sends an Idempotency-Key and, once it lands,
 // refreshes the plan, the questions, the moves and the wants (all one engine run apart).
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
 
+import { useKeyedWrite } from "@/hooks/useKeyedWrite";
 import api, { isDuplicate } from "@/services/api";
 import type {
   AccountOut,
@@ -76,14 +77,10 @@ export function partlySeen(moves: MoveRow[] | undefined, accountId: string): Mov
   return (moves ?? []).filter((m) => m.to_account_id === accountId && m.seen_paise > 0 && m.unseen_paise > 0);
 }
 
-/** A request that never reached the server (no signal): safe to send again under the same key. */
-const noSignal = (count: number, err: unknown) => count < 2 && err instanceof TypeError;
-
 /**
  * A write that refreshes the plan, the questions, the moves and the wants (and any `also` keys) when it
- * is done. Each submit gets one Idempotency-Key, made when it is submitted: a retry after no signal
- * sends the same key (the server does it once), a new submit a new key. The body may be a FormData
- * (a file upload).
+ * is done. `useKeyedWrite` says how a retry and a double tap are kept to one save. The body may be a
+ * FormData (a file upload).
  *
  * A save refused because it looks like something already here sets `twice`; `submitAnyway` sends the
  * same body again, saying both are real (`SaveAnyway` is its button).
@@ -91,35 +88,30 @@ const noSignal = (count: number, err: unknown) => count < 2 && err instanceof Ty
 export function useWrite<T, R = unknown>(url: string, also: readonly (readonly unknown[])[] = []) {
   const qc = useQueryClient();
   const last = useRef<{ body: T; onSuccess?: (data: R) => void } | null>(null);
-  const m = useMutation({
-    mutationFn: ({ body, key, anyway }: { body: T; key: string; anyway: boolean }) =>
-      api.post<R>(url, body, { headers: { "Idempotency-Key": key, ...(anyway ? { "X-Add-Anyway": "1" } : {}) } }).then((r) => r.data),
-    retry: noSignal,
-    retryDelay: 300,
-    onSettled: () =>
-      Promise.all([
-        qc.invalidateQueries({ queryKey: moneyKeys.plan }),
-        qc.invalidateQueries({ queryKey: moneyKeys.questions }),
-        qc.invalidateQueries({ queryKey: moneyKeys.moves }),
-        qc.invalidateQueries({ queryKey: moneyKeys.wants }),
-        qc.invalidateQueries({ queryKey: moneyKeys.duplicates }),
-        qc.invalidateQueries({ queryKey: ["today"] }),
-        ...also.map((queryKey) => qc.invalidateQueries({ queryKey })),
-      ]),
-  });
+  const w = useKeyedWrite<{ body: T; anyway: boolean }, R>(
+    ({ body, anyway }, key) => api.post<R>(url, body, { headers: { "Idempotency-Key": key, ...(anyway ? { "X-Add-Anyway": "1" } : {}) } }).then((r) => r.data),
+    {
+      refresh: () =>
+        Promise.all(
+          [moneyKeys.plan, moneyKeys.questions, moneyKeys.moves, moneyKeys.wants, moneyKeys.duplicates, ["today"], ...also].map((queryKey) =>
+            qc.invalidateQueries({ queryKey }),
+          ),
+        ),
+    },
+  );
   // Through the promise, so `onSuccess` still runs when the refresh has removed the asking card
   // (a mutate-level callback is dropped once its component unmounts). A failure is in `error`.
   const send = (body: T, onSuccess: ((data: R) => void) | undefined, anyway: boolean) =>
-    void m.mutateAsync({ body, key: crypto.randomUUID(), anyway }).then(
+    void w.send({ body, anyway })?.then(
       (data) => onSuccess?.(data),
       () => {},
     );
   return {
-    isPending: m.isPending,
-    error: m.error as Error | null,
-    twice: isDuplicate(m.error),
-    data: m.data,
-    reset: m.reset,
+    isPending: w.isPending,
+    error: w.error,
+    twice: isDuplicate(w.error),
+    data: w.data,
+    reset: w.reset,
     submit: (body: T, onSuccess?: (data: R) => void) => {
       last.current = { body, onSuccess };
       send(body, onSuccess, false);
@@ -149,7 +141,7 @@ export const useCardPayment = () => useWrite<CardPaymentBody>("/api/money/card_p
 export const useClearCardPayment = () => useWrite<CardPaymentRef>("/api/money/card_payments/clear", [moneyKeys.cards]);
 export const useMoneyIn = () => useWrite<MoneyInBody>("/api/money/money_in/answer");
 export const useClearAnswer = () => useWrite<{ txn_id: string }>("/api/money/questions/clear");
-export const useSetBalance = () => useWrite<{ account_id: string; balance: string }>("/api/account/update_balance");
+export const useSetBalance = () => useWrite<{ account_id: string; balance: string }>("/api/account/update_balance", [moneyKeys.accounts]);
 export const useMovedLess = () => useWrite<{ move_id: string }>("/api/moves/less");
 export const useAnswerDuplicate = () => useWrite<DuplicateAnswer, DuplicatePair[]>("/api/money/duplicates/answer", [moneyKeys.groups, moneyKeys.accounts, moneyKeys.cards, ["transactions"]]);
 export const useConfirmGroup = () => useWrite<ConfirmGroup, ConfirmOut>("/api/dates/groups/confirm", [moneyKeys.groups, joyKey]);

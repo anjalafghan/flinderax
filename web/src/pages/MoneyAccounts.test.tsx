@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { cleanup, screen, waitFor, within, fireEvent } from "@testing-library/react";
+import { cleanup, screen, waitFor, fireEvent } from "@testing-library/react";
 
 import { plan } from "@/money/pots/testData";
 import { mockApi, renderPage } from "@/test/page";
@@ -58,14 +58,12 @@ describe("Money, Accounts", () => {
     mockApi({ "/api/dashboard/summary": plan, "/api/moves/list": [], "/api/wants": { envelopes: [] }, "/api/accounts": [] });
     renderPage(<MoneyAccountsPage />);
     const jump = await screen.findByRole("link", { name: "Add an account" });
-    expect(jump.getAttribute("href")).toBe("#new-account");
+    expect(jump.getAttribute("href")).toBe("/#new-account");
     const section = screen.getByRole("region", { name: "Add or edit an account" });
     expect(section.id).toBe("add-account");
-    // The page is for reading: the form waits for the button.
-    expect(within(section).queryByRole("form")).toBeNull();
-    const ask = within(section).getByRole("button", { name: "Add an account" });
-    expect(ask.parentElement!.id).toBe("new-account");
-    fireEvent.click(ask);
-    expect(within(section).getByRole("form", { name: "Add account" })).toBeTruthy();
+    // The page is for reading: the form waits for the tap, then opens in a sheet.
+    expect(screen.queryByRole("form", { name: "Add account" })).toBeNull();
+    fireEvent.click(jump);
+    expect(await screen.findByRole("form", { name: "Add account" })).toBeTruthy();
   });
 });

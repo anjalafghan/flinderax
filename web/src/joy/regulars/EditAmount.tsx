@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { toast } from "@/components/ui/toast";
 import { useBusy } from "../components/useBusy";
 import { setNightAmount } from "./api";
 import { apiMessage, parseRupees } from "./days";
@@ -16,7 +17,7 @@ export function EditAmount({
   /** Where we went, when it was not the regular's own place. Leave out to hide the place box. */
   initialPlace?: string;
   onSaved: () => void;
-  onCancel: () => void;
+  onCancel?: () => void;
 }) {
   const { busy, run } = useBusy();
   const [value, setValue] = useState(String(initial));
@@ -35,6 +36,7 @@ export function EditAmount({
           n,
           initialPlace === undefined ? undefined : place.trim().slice(0, 80),
         );
+        toast.success("Saved");
         onSaved();
       } catch (err) {
         setError(apiMessage(err));
@@ -81,10 +83,10 @@ export function EditAmount({
           setValue(String(initial));
           setPlace(initialPlace ?? "");
           setError("");
-          onCancel();
+          onCancel?.();
         }}
       >
-        Cancel
+        {onCancel ? "Cancel" : "Reset"}
       </button>
     </form>
   );

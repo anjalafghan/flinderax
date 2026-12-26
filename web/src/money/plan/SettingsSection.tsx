@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from "react";
 
-import { Button } from "@/components/ui/button";
+import { SettingSheet } from "./SettingSheet";
 import { ConfirmButton } from "@/components/ui/confirm-button";
 import { Input } from "@/components/ui/input";
 import { MoneyInput } from "@/components/ui/money-input";
 import { Panel, SectionHead } from "@/components/ui/panel";
 import { Select } from "@/components/ui/select";
+import { toast } from "@/components/ui/toast";
 import type { PlanSettings, SettingsBody } from "@/services/generated";
 import { formatPercent, paiseToInput } from "@/utils/money";
 import { SETTING_LABELS, useResetSettings, useSaveSettings, useSettings } from "./api";
@@ -85,30 +86,21 @@ const onOff = (on: boolean) => (on ? "On" : "Off");
 /** One setting: its label, what it is now, a word on what it does, and its control once opened. */
 type Setting = { label: string; now: string; hint?: string; control: ReactNode };
 
-/**
- * The settings, a row each: what it is and what it is now. Tapping one opens its control, one at a
- * time; opening another drops what was typed and not saved. The fields are filled from the server
- * again after a save, and when the server's settings change under a form nobody has touched.
- */
-function SettingsForm({ data, onSaved }: { data: PlanSettings; onSaved: () => void }) {
-  const [f, setF] = useState(() => fieldsFrom(data));
-  const [seen, setSeen] = useState(data);
+/** The endpoint takes all settings. Merge the one being edited with the latest read of the rest. */
+function SettingsForm({ data }: { data: PlanSettings }) {
+  const [draft, setDraft] = useState<Partial<Fields>>({});
   const [open, setOpen] = useState<string | null>(null);
-  if (data !== seen) {
-    const untouched = JSON.stringify(f) === JSON.stringify(fieldsFrom(seen));
-    setSeen(data);
-    if (untouched) setF(fieldsFrom(data));
-  }
   const [error, setError] = useState<string | null>(null);
   const save = useSaveSettings();
   const reset = useResetSettings();
   const L = SETTING_LABELS;
   const now = fieldsFrom(data);
+  const f = { ...now, ...draft };
   const rupees = (typed: string, none: string) => (typed ? `₹${typed}` : none);
-  const set = (k: keyof Fields) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
+  const set = (k: keyof Fields) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setDraft({ [k]: e.target.value });
   const tick = (k: "autoPost" | "verifiedIncome" | "calendarMonths", label: string) => (
     <label className="flex min-h-11 items-start gap-3">
-      <input type="checkbox" className={check44} checked={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.checked })} />
+      <input type="checkbox" className={check44} checked={f[k]} onChange={(e) => setDraft({ [k]: e.target.checked })} />
       <span className="text-body-md text-foreground">{label}</span>
     </label>
   );
@@ -117,15 +109,18 @@ function SettingsForm({ data, onSaved }: { data: PlanSettings; onSaved: () => vo
     const body = check(f);
     if (typeof body === "string") return setError(body);
     setError(null);
-    save.submit(body, onSaved);
+    save.submit(body, () => {
+      toast.success("Saved");
+      setOpen(null);
+    });
   };
   const show = (label: string) => {
-    setF(fieldsFrom(data));
+    setDraft({});
     setError(null);
     save.reset();
-    setOpen(open === label ? null : label);
+    setOpen(label);
   };
-  const serverError = save.error?.message ?? reset.error?.message;
+
   const rows: Setting[] = [
     {
       label: L.spending_paise,
@@ -188,65 +183,43 @@ function SettingsForm({ data, onSaved }: { data: PlanSettings; onSaved: () => vo
       ),
     },
   ];
+  const editing = rows.find((r) => r.label === open);
   return (
     <div className="flex flex-col gap-4">
       <ul aria-label="Settings" className="m-0 list-none divide-y divide-separator p-0">
-        {rows.map((r) => {
-          const on = open === r.label;
-          return (
-            <li key={r.label}>
-              <button type="button" aria-expanded={on} onClick={() => show(r.label)} className="flex min-h-14 w-full items-center justify-between gap-3 py-2 text-left">
-                <span className="flex min-w-0 flex-col">
-                  <span className="text-label-md text-foreground">{r.label}</span>
-                  <span className="truncate text-body-sm text-muted-foreground">{r.now}</span>
-                </span>
-                <span className="shrink-0 text-label-sm text-foreground underline underline-offset-2">{on ? "Close" : "Change"}</span>
-              </button>
-              {on && (
-                <form onSubmit={submit} noValidate aria-label={r.label} className="surface-enter flex flex-col gap-3 pb-4">
-                  {r.control}
-                  {r.hint && <p className="m-0 text-body-sm text-muted-foreground">{r.hint}</p>}
-                  {(error ?? save.error?.message) && (
-                    <p role="alert" className="m-0 text-body-sm text-accent-red">
-                      {error ?? save.error?.message}
-                    </p>
-                  )}
-                  <Button type="submit" variant="solid" className="self-start" disabled={save.isPending}>
-                    Save
-                  </Button>
-                </form>
-              )}
-            </li>
-          );
-        })}
+        {rows.map((r) => (
+          <li key={r.label}>
+            <button type="button" aria-haspopup="dialog" onClick={() => show(r.label)} className="flex min-h-14 w-full items-center justify-between gap-3 py-2 text-left">
+              <span className="flex min-w-0 flex-col">
+                <span className="text-label-md text-foreground">{r.label}</span>
+                <span className="truncate text-body-sm text-muted-foreground">{r.now}</span>
+              </span>
+              <span className="shrink-0 text-label-sm text-foreground underline underline-offset-2">Change</span>
+            </button>
+          </li>
+        ))}
       </ul>
-      {open === null && serverError && (
-        <p role="alert" className="m-0 text-body-sm text-accent-red">
-          {serverError}
-        </p>
-      )}
-      <ConfirmButton type="button" className="self-start" disabled={reset.isPending} confirmLabel="Tap again to reset" onConfirm={() => reset.submit({}, onSaved)}>
+      {editing && <SettingSheet {...editing} error={error ?? save.error?.message} pending={save.isPending} onSubmit={submit} onDone={() => setOpen(null)} />}
+      {reset.error && <p role="alert" className="m-0 text-body-sm text-accent-red">{reset.error.message}</p>}
+      <ConfirmButton type="button" className="self-start" disabled={reset.isPending} confirmLabel="Tap again to reset" onConfirm={() => reset.submit({})}>
         Reset to defaults
       </ConfirmButton>
     </div>
   );
 }
 
-/** Settings (old `PlanPage.tsx` SettingsSection): the allowance, the savings move and the rest. */
 export function SettingsSection() {
   const { data, error } = useSettings();
-  // Bumped once a save or a reset has landed, so the form is filled again from what the server holds.
-  const [filled, setFilled] = useState(0);
   return (
     <section aria-labelledby="settings-h" className="flex flex-col gap-3">
-      <SectionHead id="settings-h" title="Settings" />
+      <SectionHead as="h3" id="settings-h" title="Settings" />
       <Panel as="div">
         {error && (
           <p role="alert" className="m-0 text-body-sm text-accent-red">
             {error.message}
           </p>
         )}
-        {data && <SettingsForm key={filled} data={data} onSaved={() => setFilled((n) => n + 1)} />}
+        {data && <SettingsForm data={data} />}
       </Panel>
     </section>
   );

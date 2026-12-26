@@ -238,22 +238,33 @@ impl Weeks<'_> {
         }
     }
 
+    // Twenty units fill the period. An automatic spending pass alone with no
+    // positive habit entries earns nothing. Don't rescore earlier weeks.
+    fn reward_units(&self, start: Date, v: Verdict) -> i64 {
+        if v.good { return 5; }
+        if start + Duration::days(6) < time::macros::date!(2026-12-25)
+            || self.done(Habit::Gym, start) + self.done(Habit::Healthy, start) == 0 {
+            return 0;
+        }
+        match v.met { 2 => 3, 1 => 1, _ => 0 }
+    }
+
     /// A week as it would be frozen today.
     fn result(&self, start: Date) -> WeekResultIn {
         let v = self.verdict(start);
-        WeekResultIn { week_start: start, gym: self.done(Habit::Gym, start), healthy: self.done(Habit::Healthy, start), spent: self.spent(start), share: self.share(start), good: v.good }
+        WeekResultIn { reward_units: self.reward_units(start, v), week_start: start, gym: self.done(Habit::Gym, start), healthy: self.done(Habit::Healthy, start), spent: self.spent(start), share: self.share(start), good: v.good }
     }
 }
 
 /// Every decided week as the treat jar reads it (Stage 4): each frozen week's verdict, then each
 /// ended week not frozen yet (from the first unfrozen week to last week), worked out as `week_out`
-/// does. Empty with no jar (nothing reads it).
-pub fn decided(input: &PlanInput) -> Vec<(Date, bool)> {
-    if input.treat.since.is_none() {
+/// does. Week-only rewards work without a savings jar.
+pub fn decided(input: &PlanInput) -> Vec<(Date, i64)> {
+    if input.treat.since.is_none() && input.treat.treats.is_empty() {
         return Vec::new();
     }
     let w = &input.week;
-    let mut out: Vec<(Date, bool)> = w.results.iter().map(|r| (r.week_start, r.good)).collect();
+    let mut out: Vec<(Date, i64)> = w.results.iter().map(|r| (r.week_start, r.reward_units)).collect();
     let last_start = week_start_of(input.today, w.week_start_day) - Duration::days(7);
     let Some(mut start) = w.unfrozen_from.or_else(|| w.ticks.iter().map(|t| week_start_of(t.day, w.week_start_day)).min()) else { return out };
     let period = Period::of(input.today, &input.incomes);
@@ -261,7 +272,7 @@ pub fn decided(input: &PlanInput) -> Vec<(Date, bool)> {
     let weeks = Weeks { input, rows: flagged(input, &period), treats: treats_moved(input), budget: &budget };
     while start <= last_start {
         if !out.iter().any(|(s, _)| *s == start) {
-            out.push((start, weeks.verdict(start).good));
+            out.push((start, weeks.reward_units(start, weeks.verdict(start))));
         }
         start += Duration::days(7);
     }

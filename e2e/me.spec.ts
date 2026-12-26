@@ -7,7 +7,7 @@ import { BASE_URL } from "./playwright.config";
 
 test("a connector token is shown once, works with its scopes, and stops when revoked", async ({ page, context }) => {
   await register(page, uniqueName("me"));
-  await page.goto("/me");
+  await page.goto("/me/settings");
   await page.getByRole("button", { name: /^Claude connector/ }).click();
   await expect(page.getByText(`Connector address: ${BASE_URL}/mcp`, { exact: true })).toBeVisible();
 
@@ -59,7 +59,7 @@ test("a connector token is shown once, works with its scopes, and stops when rev
 
 test("the bank-texts key: a confirm, then shown once", async ({ page }) => {
   await register(page, uniqueName("mekey"));
-  await page.goto("/me");
+  await page.goto("/me/settings");
   await page.getByRole("button", { name: /^Bank texts/ }).click();
   await expect(page.getByText("No text yet")).toBeVisible();
 

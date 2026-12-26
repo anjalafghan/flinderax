@@ -1,17 +1,16 @@
-import { useId, useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent, type ReactNode } from "react";
 
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { MoneyInput } from "@/components/ui/money-input";
-import { Panel, pillClass } from "@/components/ui/panel";
 import { Select } from "@/components/ui/select";
+import { toast } from "@/components/ui/toast";
 import type { CardDetail } from "@/services/generated";
-import { cn } from "@/utils/cn";
 import { paiseToInput } from "@/utils/money";
 import { useAccounts } from "@/money/api";
 import { SaveAnyway } from "../SaveAnyway";
 import { fromHex, toHex, useCreateCard, useUpdateCard, type CardBody } from "./api";
 import { Labelled } from "@/components/ui/labelled";
-import { buttonPad } from "./styles";
 
 type Typed = { field: string; message: string };
 
@@ -27,7 +26,7 @@ function dayOf(text: string): number | null | "bad" {
  * (`credit_limit`); the server turns it into paise, and its refusal is shown under the form. `onDone` runs once the save landed
  * (or on Cancel).
  */
-export function CardForm({ card, onDone }: { card?: CardDetail; onDone: () => void }) {
+export function CardForm({ card, onDone, which }: { card?: CardDetail; onDone: () => void; which?: ReactNode }) {
   const accounts = useAccounts();
   const create = useCreateCard();
   const update = useUpdateCard();
@@ -71,77 +70,79 @@ export function CardForm({ card, onDone }: { card?: CardDetail; onDone: () => vo
       ...(payFrom ? { pay_from_account_id: payFrom } : {}),
     };
     if (card) body.card_id = card.card_id;
-    write.submit(body, onDone);
+    write.submit(body, () => {
+      toast.success("Saved");
+      onDone();
+    });
   };
 
   const title = card ? `Edit ${card.card_name}` : "Add a card";
   return (
-    <Panel as="div" className="surface-enter">
-      <form
-        aria-label={title}
-        onSubmit={submit}
-        onChange={() => {
-          setTyped(null);
-          if (write.error) write.reset();
-        }}
-        noValidate
-        className="flex flex-col gap-4"
-      >
-        <Labelled id={`${ids}-name`} label="Name" error={errorFor("name")}>
-          {(p) => <Input {...p} value={name} maxLength={100} placeholder="Everyday card" onChange={(e) => setName(e.target.value)} />}
+    <form
+      aria-label={title}
+      onSubmit={submit}
+      onChange={() => {
+        setTyped(null);
+        if (write.error) write.reset();
+      }}
+      noValidate
+      className="flex flex-col gap-4"
+    >
+      {which}
+      <Labelled id={`${ids}-name`} label="Name" error={errorFor("name")}>
+        {(p) => <Input {...p} value={name} maxLength={100} placeholder="Everyday card" onChange={(e) => setName(e.target.value)} />}
+      </Labelled>
+      <Labelled id={`${ids}-bank`} label="Bank">
+        {(p) => <Input {...p} value={bank} maxLength={100} placeholder="Example Bank" onChange={(e) => setBank(e.target.value)} />}
+      </Labelled>
+      <Labelled id={`${ids}-last4`} label="Last 4 digits" error={errorFor("last4")}>
+        {(p) => <Input {...p} inputMode="numeric" autoComplete="off" maxLength={4} value={last4} placeholder="1234" onChange={(e) => setLast4(e.target.value)} />}
+      </Labelled>
+      <div className="grid grid-cols-2 gap-3">
+        <Labelled id={`${ids}-statement`} label="Statement day" error={errorFor("statement")}>
+          {(p) => <Input {...p} inputMode="numeric" autoComplete="off" value={statementDay} placeholder="1 to 31" onChange={(e) => setStatementDay(e.target.value)} />}
         </Labelled>
-        <Labelled id={`${ids}-bank`} label="Bank">
-          {(p) => <Input {...p} value={bank} maxLength={100} placeholder="Example Bank" onChange={(e) => setBank(e.target.value)} />}
+        <Labelled id={`${ids}-due`} label="Due day" error={errorFor("due")}>
+          {(p) => <Input {...p} inputMode="numeric" autoComplete="off" value={dueDay} placeholder="1 to 31" onChange={(e) => setDueDay(e.target.value)} />}
         </Labelled>
-        <Labelled id={`${ids}-last4`} label="Last 4 digits" error={errorFor("last4")}>
-          {(p) => <Input {...p} inputMode="numeric" autoComplete="off" maxLength={4} value={last4} placeholder="1234" onChange={(e) => setLast4(e.target.value)} />}
-        </Labelled>
-        <div className="grid grid-cols-2 gap-3">
-          <Labelled id={`${ids}-statement`} label="Statement day" error={errorFor("statement")}>
-            {(p) => <Input {...p} inputMode="numeric" autoComplete="off" value={statementDay} placeholder="1 to 31" onChange={(e) => setStatementDay(e.target.value)} />}
-          </Labelled>
-          <Labelled id={`${ids}-due`} label="Due day" error={errorFor("due")}>
-            {(p) => <Input {...p} inputMode="numeric" autoComplete="off" value={dueDay} placeholder="1 to 31" onChange={(e) => setDueDay(e.target.value)} />}
-          </Labelled>
-        </div>
-        <Labelled id={`${ids}-limit`} label="Credit limit (₹)" error={errorFor("limit")}>
-          {(p) => <MoneyInput {...p} value={limit} onChange={(e) => setLimit(e.target.value)} className="font-mono" />}
-        </Labelled>
-        <Labelled id={`${ids}-pay`} label="Pay the bill from">
-          {(p) => (
-            <Select {...p} value={payFrom} onChange={(e) => setPayFrom(e.target.value)}>
-              <option value="">Not set</option>
-              {(accounts.data ?? []).map((a) => (
-                <option key={a.account_id} value={a.account_id}>
-                  {a.name}
-                </option>
-              ))}
-            </Select>
-          )}
-        </Labelled>
-        <div className="grid grid-cols-2 gap-3">
-          <Labelled id={`${ids}-primary`} label="Card colour">
-            {(p) => <input {...p} type="color" value={primary} onChange={(e) => setPrimary(e.target.value)} className="h-11 w-full cursor-pointer rounded-md border border-separator bg-transparent p-1" />}
-          </Labelled>
-          <Labelled id={`${ids}-secondary`} label="Text colour">
-            {(p) => <input {...p} type="color" value={secondary} onChange={(e) => setSecondary(e.target.value)} className="h-11 w-full cursor-pointer rounded-md border border-separator bg-transparent p-1" />}
-          </Labelled>
-        </div>
-        {write.error && (
-          <p role="alert" className="m-0 text-body-sm text-accent-red">
-            {write.error.message}
-          </p>
+      </div>
+      <Labelled id={`${ids}-limit`} label="Credit limit (₹)" error={errorFor("limit")}>
+        {(p) => <MoneyInput {...p} value={limit} onChange={(e) => setLimit(e.target.value)} className="font-mono" />}
+      </Labelled>
+      <Labelled id={`${ids}-pay`} label="Pay the bill from">
+        {(p) => (
+          <Select {...p} value={payFrom} onChange={(e) => setPayFrom(e.target.value)}>
+            <option value="">Not set</option>
+            {(accounts.data ?? []).map((a) => (
+              <option key={a.account_id} value={a.account_id}>
+                {a.name}
+              </option>
+            ))}
+          </Select>
         )}
-        <div className="flex flex-wrap gap-2">
-          <button type="submit" className={cn(pillClass, buttonPad())} disabled={write.isPending}>
-            {write.isPending ? "Saving…" : card ? "Save" : "Add card"}
-          </button>
-          <SaveAnyway write={write} />
-          <button type="button" className={cn(pillClass, buttonPad())} onClick={onDone}>
-            Cancel
-          </button>
-        </div>
-      </form>
-    </Panel>
+      </Labelled>
+      <div className="grid grid-cols-2 gap-3">
+        <Labelled id={`${ids}-primary`} label="Card colour">
+          {(p) => <input {...p} type="color" value={primary} onChange={(e) => setPrimary(e.target.value)} className="h-11 w-full cursor-pointer rounded-md border border-separator bg-transparent p-1" />}
+        </Labelled>
+        <Labelled id={`${ids}-secondary`} label="Text colour">
+          {(p) => <input {...p} type="color" value={secondary} onChange={(e) => setSecondary(e.target.value)} className="h-11 w-full cursor-pointer rounded-md border border-separator bg-transparent p-1" />}
+        </Labelled>
+      </div>
+      {write.error && (
+        <p role="alert" className="m-0 text-body-sm text-accent-red">
+          {write.error.message}
+        </p>
+      )}
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button type="button" variant="ghost" onClick={onDone}>
+          Cancel
+        </Button>
+        <SaveAnyway write={write} />
+        <Button type="submit" variant="solid" disabled={write.isPending}>
+          {write.isPending ? "Saving…" : card ? "Save" : "Add card"}
+        </Button>
+      </div>
+    </form>
   );
 }

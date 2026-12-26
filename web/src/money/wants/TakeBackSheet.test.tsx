@@ -36,7 +36,7 @@ describe("TakeBackSheet", () => {
     expect(await screen.findByText("Take ₹2,000 from Want B? Want B is ready in March, not February.")).toBeTruthy();
     expect(screen.getByText("Move ₹2,000 from Kotak to HDFC")).toBeTruthy();
     // "Leave it in savings" is final, and says so before it is chosen (M14).
-    expect(screen.getByText(/can't be undone/)).toBeTruthy();
+    expect(screen.getByText("Less is promised to Want B, and this can't be undone. No money moves.")).toBeTruthy();
     await waitFor(() => expect(spend().disabled).toBe(false));
     fireEvent.click(spend());
     await waitFor(() => expect(f.posts.some((p) => p.url === "/api/wants/take-back")).toBe(true));

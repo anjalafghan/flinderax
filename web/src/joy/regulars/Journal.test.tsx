@@ -168,7 +168,6 @@ describe("a past night on the regular's page", () => {
         onChange={() => changed++}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Edit price or place" }));
     const spent = screen.getByLabelText("Spent") as HTMLInputElement;
     expect(spent.value).toBe("1200");
     expect((screen.getByLabelText("Where") as HTMLInputElement).value).toBe(
@@ -180,13 +179,13 @@ describe("a past night on the regular's page", () => {
     expect(calls).toEqual(["amount:5:1200:"]);
   });
 
-  it("undoes it only after a yes", async () => {
+  it("removes it only after a yes", async () => {
     let changed = 0;
     window.confirm = () => true;
     wrap(
       <NightActions visitId={5} amount="₹300" place="" onChange={() => changed++} />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove this night" }));
     await waitFor(() => expect(calls).toEqual(["delete:5"]));
     expect(changed).toBe(1);
   });

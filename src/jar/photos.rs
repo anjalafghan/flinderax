@@ -15,9 +15,13 @@ const MAX_SIDE: u32 = 1600;
 const KEEP_QUALITY: f32 = 82.0;
 /// Declared size cap, checked from the header before any pixels are decoded. `max_alloc` does not
 /// bound JPEG decoding in image 0.25, so this is what keeps a 12000x12000 file from costing ~430 MB.
-const MAX_PIXELS: u64 = 40_000_000;
-/// One photo decodes at a time, so a burst of uploads can't exhaust a 512 MB VM (the web app
-/// shrinks photos before sending, so real uploads decode in well under a second).
+///
+/// 25 million is a phone's 24 MP photo (5712x4284) and 75 MB decoded, on a server with 256 MB. The
+/// web app shrinks most photos first, but sends a JPEG, PNG or WebP under 2.5 MB as it is.
+const MAX_PIXELS: u64 = 25_000_000;
+/// The most a decoder may allocate: [`MAX_PIXELS`] at four bytes each.
+const MAX_DECODE_BYTES: u64 = 96 * 1024 * 1024;
+/// One photo decodes at a time, so a burst of uploads can't exhaust the 256 MB server.
 static DECODE_SLOTS: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(1));
 /// The same for making copies, in a line of its own: a page of new photos never holds up an upload.
 static COPY_SLOTS: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(1));
@@ -159,7 +163,7 @@ pub fn process(bytes: &[u8]) -> Result<Vec<u8>, PhotoError> {
     let mut limits = Limits::default();
     limits.max_image_width = Some(12_000);
     limits.max_image_height = Some(12_000);
-    limits.max_alloc = Some(160 * 1024 * 1024);
+    limits.max_alloc = Some(MAX_DECODE_BYTES);
     reader.limits(limits);
     let mut decoder = reader.into_decoder().map_err(|_| NOT_A_PHOTO)?;
     let orientation = decoder.orientation().ok();
@@ -253,7 +257,10 @@ mod tests {
         assert!(check_pixels(12_000, 12_000).is_err());
         assert!(check_pixels(u32::MAX, u32::MAX).is_err());
         assert!(check_pixels(8_000, 6_000).is_err());
-        assert!(check_pixels(7_000, 5_000).is_ok());
+        assert!(check_pixels(7_000, 5_000).is_err());
+        assert!(check_pixels(5_712, 4_284).is_ok(), "a phone's 24 MP photo");
+        // A PNG with transparency of the largest size decodes.
+        const { assert!(MAX_PIXELS * 4 <= MAX_DECODE_BYTES) };
         assert!(check_pixels(3_200, 2_000).is_ok());
     }
 

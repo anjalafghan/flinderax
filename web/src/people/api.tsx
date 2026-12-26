@@ -22,11 +22,3 @@ export function dueWords(days: number | null): string | null {
   const unit = n === 1 ? "day" : "days";
   return days > 0 ? `due in ${n} ${unit}` : `overdue by ${n} ${unit}`;
 }
-
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-/** "2026-12-09" as "9 Dec". */
-export function shortDay(iso: string): string {
-  const [, m, d] = iso.split("-").map(Number);
-  return `${d} ${MONTHS[(m ?? 1) - 1]}`;
-}

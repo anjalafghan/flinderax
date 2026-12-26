@@ -140,7 +140,7 @@ fn a_ledger_purchase_after_the_last_snapshot_pays_a_planned_want_once() {
     let mut i = input();
     let from = period_start(&i);
     i.cards[0].last_updated = Some(date!(2026 - 12 - 03));
-    i.cards[0].evidence = Some(crate::rules::money::card_spend::CardEvidence {transaction_count: 1, ..Default::default()});
+    i.cards[0].evidence = Some(crate::rules::money::card_spend::CardEvidence {transaction_count: 1, purchases_paise: 244_400, ..Default::default()});
     i.cards[0].spent_this_period = Some(244_400);
     fill(&mut i, &[spend("t1", date!(2026 - 12 - 05), 244_400, "subscriptions")], from, TODAY);
     assert_eq!(i.cards[0].planned_paid, 244_400);

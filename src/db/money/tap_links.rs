@@ -36,10 +36,12 @@ use crate::{
     db::ledger,
     http::error::AppError,
     rules::money::{
-        account::{sql::{RESERVE, SPENDING}, Role},
+        account::Role,
+        input::{Accounts, PlanInput, TakeBackReason},
         questions::QUESTION_DAYS,
         tap_cover::{self, cover},
         transfers::{could_be_own_money, MATCH_DAYS},
+        treat_jar::AlreadyLeft,
     },
     time::to_rfc3339,
 };
@@ -118,8 +120,10 @@ struct Working {
     answered: HashMap<String, i64>,
 }
 
-async fn working(conn: &mut SqliteConnection, ctx: &Ctx, user_id: &str, lo: Date, hi: Date) -> Result<Working, AppError> {
-    let taps = load_taps(conn, ctx, user_id, lo - Duration::days(QUESTION_DAYS), hi + Duration::days(MATCH_DAYS)).await?;
+/// `extra`: a tap that is not made yet ([`already_left`]), worked with the rest.
+async fn working(conn: &mut SqliteConnection, offset_minutes: i64, user_id: &str, lo: Date, hi: Date, extra: Option<TapFact>) -> Result<Working, AppError> {
+    let mut taps = load_taps(conn, offset_minutes, user_id, lo - Duration::days(QUESTION_DAYS), hi + Duration::days(MATCH_DAYS)).await?;
+    taps.extend(extra);
     // A take back's tap reaches back to its take back's day (S3-R33), within the question window.
     let reach = |t: &TapFact| t.since.map_or(t.day, |s| s.max(t.day - Duration::days(QUESTION_DAYS))).min(t.day - Duration::days(MATCH_DAYS));
     let first = taps.iter().map(reach).min().map_or(lo, |d| d.min(lo));
@@ -272,7 +276,7 @@ async fn working(conn: &mut SqliteConnection, ctx: &Ctx, user_id: &str, lo: Date
 /// rows a tap holds now.
 pub async fn relink(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, lo: Date, hi: Date, trigger: &[String], now: OffsetDateTime) -> Result<HashSet<String>, AppError> {
     let offset = ctx.offset_minutes();
-    let Working { taps, seen, moves, frozen, held_tap, paired, back_rows, rows, pure_taps, .. } = working(conn, ctx, user_id, lo, hi).await?;
+    let Working { taps, seen, moves, frozen, held_tap, paired, back_rows, rows, pure_taps, .. } = working(conn, offset, user_id, lo, hi, None).await?;
     let by_id: HashMap<&str, &Seen> = seen.iter().map(|s| (s.row.txn_id.as_str(), s)).collect();
     let in_set: HashSet<&str> = taps.iter().map(|t| t.id.as_str()).collect();
     let amount_of = |txn: &str| by_id.get(txn).map(|s| s.row.amount);
@@ -439,38 +443,6 @@ pub async fn relink(conn: &mut SqliteConnection, ctx: &mut Ctx, user_id: &str, l
     Ok(held_now)
 }
 
-/// The import's one working of every tap (S3-R11): for each user, each day a spending → reserve
-/// tap was made on, the links worked out again, with a pair's own moves dated when the pair was
-/// in. Returns how many taps there were.
-pub async fn relink_imported(conn: &mut SqliteConnection, today: Date, offset_minutes: i64, now: OffsetDateTime) -> Result<u64, AppError> {
-    let taps: Vec<(String, String)> = sqlx::query_as(
-        sqlx::AssertSqlSafe(format!("SELECT m.user_id, m.created_at FROM moves m JOIN accounts f ON f.account_id = m.from_account_id JOIN accounts r ON r.account_id = m.to_account_id
-          WHERE m.source = 'tap' AND m.mode = 'moved' AND m.tap_id IS NULL AND m.amount_paise > 0 AND f.role = {SPENDING} AND r.role = {RESERVE}
-          ORDER BY m.user_id, m.created_at, m.rowid"))
-    )
-    .fetch_all(&mut *conn)
-    .await?;
-    let mut by_user: Vec<(String, Vec<Date>)> = Vec::new();
-    for (user, at) in &taps {
-        let Some(day) = local_day_of(at, offset_minutes) else { continue };
-        match by_user.last_mut() {
-            Some((u, days)) if u == user => {
-                if !days.contains(&day) {
-                    days.push(day);
-                }
-            }
-            _ => by_user.push((user.clone(), vec![day])),
-        }
-    }
-    for (user, days) in by_user {
-        for day in days {
-            let mut ctx = Ctx::load(&mut *conn, &user, today, offset_minutes).await?;
-            relink(conn, &mut ctx, &user, day, day, &[], now).await?;
-        }
-    }
-    Ok(taps.len() as u64)
-}
-
 /// [`relink`] over the days `days` span (none: nothing to do), with what is open loaded fresh: for a
 /// row re-filed or re-categorised (S3-R8), which may now be, or no longer be, a tap's.
 pub async fn relink_days(
@@ -524,13 +496,62 @@ pub async fn tap_day(conn: &mut SqliteConnection, move_id: &str, offset_minutes:
     Ok(at.and_then(|a| local_day_of(&a, offset_minutes)))
 }
 
+/// The enjoyed treats still to move whose money the bank already shows leaving the reserve: a debit
+/// of exactly the take back's amount, on or after its day, that no tap, purpose or answer holds and
+/// nothing else explains (it is one of the plan's questions: never a card's bill or a fixed payment).
+/// Decided by sharing the rows out as [`relink`] will once "I moved it" is tapped, so a treat said
+/// here is linked to a whole debit of its amount then and never moves the reserve's balance again
+/// (with a like debit from the days before, that one may be linked and the later one stay a
+/// question). Each is tried alone: two treats of one amount can both be offered one debit, and the
+/// first said takes it. Reads only.
+pub async fn already_left(conn: &mut SqliteConnection, user_id: &str, input: &PlanInput, offset_minutes: i64) -> Result<Vec<AlreadyLeft>, AppError> {
+    let accts = Accounts::of(&input.accounts);
+    let (Some(from), Some(to)) = (accts.reserve.first(), accts.spend.first()) else { return Ok(Vec::new()) };
+    let mut out = Vec::new();
+    for t in input.take_backs.iter().filter(|t| t.reason == TakeBackReason::Treat && t.moved_on.is_none() && t.amount > 0) {
+        let tap = TapFact {
+            id: t.id.clone(),
+            amount: t.amount,
+            from: from.id.clone(),
+            to: to.id.clone(),
+            day: input.today,
+            // After every tap made: it would be recorded now.
+            order: "~".into(),
+            kind: "take_back".into(),
+            key: t.id.clone(),
+            to_txn: None,
+            from_txn: None,
+            back: true,
+            since: Some(t.on),
+        };
+        let w = working(conn, offset_minutes, user_id, input.today, input.today, Some(tap)).await?;
+        let shares = cover(&w.pure_taps, &w.rows);
+        let unexplained = |r: &tap_cover::Row| {
+            // A pair's row is its credit; the debit is its partner.
+            let debit = if r.to.is_some() { w.paired.get(&r.id) } else { Some(&r.id) };
+            debit.is_some_and(|d| input.questions.iter().any(|q| &q.txn_id == d))
+        };
+        let like: Vec<&tap_cover::Row> = w.rows.iter().filter(|r| r.from.as_ref() == Some(&from.id) && r.amount == t.amount && r.held <= 0 && unexplained(r)).collect();
+        let taken_by = |r: &tap_cover::Row| shares.iter().find(|s| s.row == r.id);
+        let takes_whole = like.iter().any(|r| taken_by(r).is_some_and(|s| s.tap == t.id && s.paise == t.amount));
+        let since = like.iter().any(|r| r.day >= t.on && taken_by(r).is_none_or(|s| s.tap == t.id));
+        if takes_whole
+            && since
+            && let Some(p) = w.pure_taps.iter().find(|p| p.id == t.id)
+        {
+            out.push(AlreadyLeft { take_back_id: t.id.clone(), landed: tap_cover::seen(p, &w.rows, &shares).1.min(t.amount) });
+        }
+    }
+    Ok(out)
+}
+
 /// S3-R29: the take backs' taps (`move_id`s) tapped `lo..=hi` that a debit answered as anything but
 /// "moved to spending" keeps from being seen (S3-R19), with that debit's txn id. Decided the way
 /// [`relink`] decides, by sharing the rows out with and without those answers' holds: a tap is
 /// blocked only when the answer is what stops it taking a row. A tap whose bank text simply has not
 /// come is not. Reads only.
 pub async fn blocked_taps(conn: &mut SqliteConnection, ctx: &Ctx, user_id: &str, lo: Date, hi: Date) -> Result<HashMap<String, String>, AppError> {
-    let w = working(conn, ctx, user_id, lo, hi).await?;
+    let w = working(conn, ctx.offset_minutes(), user_id, lo, hi, None).await?;
     let mut out = HashMap::new();
     if w.answered.is_empty() || !w.taps.iter().any(|t| t.back) {
         return Ok(out);

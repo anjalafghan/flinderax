@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 
 import { Panel, pillClass } from "@/components/ui/panel";
+import { Sheet } from "@/components/ui/sheet";
 import type { CardListItem, CardOut } from "@/services/generated";
 import { cn } from "@/utils/cn";
 import { formatPaiseFixed } from "@/utils/money";
@@ -10,6 +11,7 @@ import { usePlan } from "@/money/api";
 import { inr, shortDate } from "@/money/format";
 import { delta, useCards } from "@/money/cards/api";
 import { CardCarousel } from "@/money/cards/carousel/CardCarousel";
+import { CardActions } from "@/money/cards/CardActions";
 import { CardForm } from "@/money/cards/CardForm";
 import { LimitUsed } from "@/money/cards/LimitUsed";
 
@@ -57,15 +59,17 @@ export default function CardsPage() {
       <header className="flex flex-col gap-1">
         <h1 className="m-0 text-page-title text-foreground">Cards</h1>
         {cards.data && list.length > 0 && <p className="m-0 font-mono text-body-md tabular-nums text-muted-foreground">{formatPaiseFixed(cards.data.total_due_paise)} due across your cards</p>}
-        {!adding && (
-          <div className="mt-2">
-            <button type="button" className={cn(pillClass, "min-h-11 px-5")} onClick={() => setAdding(true)}>
-              Add a card
-            </button>
-          </div>
-        )}
+        <div className="mt-2">
+          <button type="button" aria-haspopup="dialog" className={cn(pillClass, "min-h-11 px-5")} onClick={() => setAdding(true)}>
+            Add a card
+          </button>
+        </div>
       </header>
-      {adding && <CardForm onDone={() => setAdding(false)} />}
+      {adding && (
+        <Sheet title="Add a card" onClose={() => setAdding(false)}>
+          <CardForm onDone={() => setAdding(false)} />
+        </Sheet>
+      )}
       {cards.error && <Panel role="alert">{cards.error.message}</Panel>}
       {cards.isPending && <CardsSkeleton label="Loading cards" rows={[2, 2]} />}
       {cards.data && list.length === 0 && (
@@ -74,6 +78,7 @@ export default function CardsPage() {
         </Panel>
       )}
       {list.length > 0 && <CardCarousel key={ordered.map((c) => c.card_id).join()} cards={ordered} front={front} onFront={(i) => setPicked(ordered[i]!.card_id)} />}
+      {ordered[front] && <CardActions front={ordered[front]} cards={ordered} />}
       {list.length > 0 && (
         <ul className="m-0 grid list-none gap-3 p-0 md:grid-cols-2">
           {rows.map((c) => (

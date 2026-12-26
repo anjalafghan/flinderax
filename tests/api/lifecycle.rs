@@ -160,7 +160,8 @@ async fn export_has_every_kept_table_and_no_secrets() {
 /// What `TOKEN_DENIED` keeps a scoped token from reading route by route (week, treats, people,
 /// health, reminders, the token audit log) it does not get through the export either.
 const TOKEN_HIDDEN: &[&str] = &[
-    "week_ticks", "week_results", "treats", "treat_claims", "treat_months", "treat_jar", "people", "person_dates", "person_facts", "followups",
+    "habit_versions", "habit_outings", "habit_choices", "habit_hours", "habit_energy",
+    "personal_habits", "personal_habit_days", "practice_months", "practice_days", "week_ticks", "week_results", "treats", "treat_claims", "treat_months", "treat_jar", "people", "person_dates", "person_facts", "followups",
     "catch_ups", "health_marks", "reminder_feeds", "audit_log",
 ];
 

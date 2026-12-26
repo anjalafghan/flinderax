@@ -1,6 +1,6 @@
 // The words of Today's pots, written from the engine's figures only (S5-R3 to S5-R11). Nothing here adds
 // or subtracts money; it formats.
-import type { AccountEarmarks, AlsoPaid, GoalPlan, NeedsItem, PotOut, SavingsOut } from "@/services/generated";
+import type { AccountEarmarks, AlsoPaid, GoalPlan, NeedsItem, SavingsOut } from "@/services/generated";
 import { inr } from "../format";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -9,16 +9,6 @@ const LONG_MONTHS = ["January", "February", "March", "April", "May", "June", "Ju
 const clock = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 const dayBefore = (a: Date, b: Date) => sameDay(a, new Date(b.getFullYear(), b.getMonth(), b.getDate() - 1));
-
-/** "₹4,164 of ₹5,397 left". */
-export function potLine(p: PotOut): string {
-  return `${inr(p.left_paise)} of ${inr(p.of_paise)} left`;
-}
-
-/** "₹208/day · 20 days left". */
-export function perDay(p: PotOut): string {
-  return `${inr(p.per_day_paise)}/day · ${p.days_left} ${p.days_left === 1 ? "day" : "days"} left`;
-}
 
 /** What the engine's `balance_source` says in words (S5-R11); anything else is an estimate. */
 export function sourceWords(source: string | null): string {
@@ -109,14 +99,6 @@ export function needsText(left: number): string {
 /** "₹1,450 goes back to savings with this month's move"; "" when none of it does. A neutral note, not a shortfall. */
 export function backText(s: SavingsOut): string {
   return s.back_with_move_paise > 0 ? `${inr(s.back_with_move_paise)} goes back to savings with this month's move` : "";
-}
-
-/** The Savings part of the pots line: "Savings ₹6,839 short, back on track by March", or "Savings on track". */
-export function savingsText(s: SavingsOut): string {
-  const short = s.short_paise;
-  if (short <= 0) return "Savings on track";
-  const when = refillText(s);
-  return when ? `Savings ${inr(short)} short, ${when}` : `Savings ${inr(short)} short`;
 }
 
 type Drawn = Pick<GoalPlan, "name" | "drawn_paise"> & { refill_left_paise?: number };

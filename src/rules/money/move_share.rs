@@ -34,8 +34,11 @@ pub enum FillTarget {
 
 /// What `amount` moved so far fills under budget `b`: the reserve's bills and wants shares first,
 /// then what goals put away this period kept (`to_archived`) and what bought goals hold (`frozen`,
-/// S2-R28, F-I3), then each goal in plan order up to its share this month. Goals kept in the spending
-/// account take no move money, nor do frozen goals (their rows stay as they are).
+/// S2-R28, F-I3), then what the treat jar has already given out, then each goal in plan order up to
+/// its share this month, the rest of the jar's line in its place among them. Money a treat spent is
+/// the jar's whatever a goal needs since: given to the goal too, one rupee would be in two places.
+/// Goals kept in the spending account take no move money, nor do frozen goals (their rows stay as
+/// they are). The jar can come twice: what it gets is the sum.
 pub fn fill(b: &Budget, amount: i64, to_archived: i64, frozen: &[(String, i64)]) -> Vec<(FillTarget, i64)> {
     let held: i64 = frozen.iter().map(|f| f.1.max(0)).fold(0i64, i64::saturating_add);
     let mut left = amount
@@ -46,9 +49,16 @@ pub fn fill(b: &Budget, amount: i64, to_archived: i64, frozen: &[(String, i64)])
         .saturating_sub(held)
         .max(0);
     let mut out = Vec::new();
+    let committed = b.treat_committed_paise.clamp(0, b.treat_paise.max(0));
+    if committed > 0 {
+        let give = committed.min(left);
+        left -= give;
+        out.push((FillTarget::TreatJar, give));
+    }
+    let line = b.treat_paise - committed;
     for (k, g) in b.goals.iter().enumerate() {
-        if k == b.treat_fill_at && b.treat_paise > 0 {
-            let give = b.treat_paise.min(left);
+        if k == b.treat_fill_at && line > 0 {
+            let give = line.min(left);
             left -= give;
             out.push((FillTarget::TreatJar, give));
         }
@@ -59,8 +69,8 @@ pub fn fill(b: &Budget, amount: i64, to_archived: i64, frozen: &[(String, i64)])
         left -= give;
         out.push((FillTarget::Goal(g.id.clone()), give));
     }
-    if b.treat_fill_at >= b.goals.len() && b.treat_paise > 0 {
-        out.push((FillTarget::TreatJar, b.treat_paise.min(left)));
+    if b.treat_fill_at >= b.goals.len() && line > 0 {
+        out.push((FillTarget::TreatJar, line.min(left)));
     }
     out
 }
@@ -109,12 +119,22 @@ pub fn shares_with(input: &PlanInput, now: &Budget, to_archived: i64, frozen: &[
         // What it adds on top of what the moves before it gave (they may have been shared under a
         // plan without money in that came since), never taking any back, never more than it moved.
         let mut left = m.amount.max(0);
+        let earlier = out.len();
+        // What the fills of this move so far have used up of each target's earlier rows.
+        let mut filled: Vec<(FillTarget, i64)> = Vec::new();
         for (target, paise) in fill(b, upto, to_archived, frozen) {
-            let had = out.iter().filter(|r| r.target == target).map(|r| r.paise).fold(0i64, i64::saturating_add);
+            // The jar comes twice: its earlier rows come off the first part, then the second.
+            let before_it = filled.iter().filter(|u| u.0 == target).map(|u| u.1).fold(0i64, i64::saturating_add);
+            let had = out[..earlier].iter().filter(|r| r.target == target).map(|r| r.paise).fold(0i64, i64::saturating_add).saturating_sub(before_it).max(0);
+            filled.push((target.clone(), paise));
             let paise = paise.saturating_sub(had).clamp(0, left);
             left -= paise;
-            if paise != 0 {
-                out.push(MoveShare { move_ref: m.move_ref.clone(), target, paise });
+            if paise == 0 {
+                continue;
+            }
+            match out[earlier..].iter_mut().find(|r| r.target == target) {
+                Some(row) => row.paise = row.paise.saturating_add(paise),
+                None => out.push(MoveShare { move_ref: m.move_ref.clone(), target, paise }),
             }
         }
         before = upto;

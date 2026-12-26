@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 
 import type { CardDetail } from "@/services/generated";
 import { mockApi, renderPage } from "@/test/page";
@@ -26,13 +26,15 @@ describe("A card's page", () => {
     expect(head).toHaveTextContent("Not yet billed₹2,500.00");
     expect(head).toHaveTextContent("Readtoday");
     // A card with figures: no starting-balance box.
-    expect(await screen.findByRole("heading", { name: "Record today's figures" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Type in figures" }));
+    await waitFor(() => expect((screen.getByLabelText("Which card") as HTMLSelectElement).value).toBe("c1"));
     expect(screen.queryByLabelText("This is what I owed before joy tracked the card")).toBeNull();
   });
 
   test("a card with no figure yet offers the starting-balance box", async () => {
     mockApi({ "/api/card/get_card": { ...card, last_total_due_paise: 0 }, "/api/card/breakdown": { ...breakdown, snapshot_at: null }, "/api/card/history": { histories: [] } });
     renderPage(<CardDetailPage />, { path: "/money/cards/c1", route: "/money/cards/:id" });
+    fireEvent.click(await screen.findByRole("button", { name: "Type in figures" }));
     expect(await screen.findByLabelText("This is what I owed before joy tracked the card")).toBeTruthy();
     expect(screen.getByRole("region", { name: "Everyday Card" })).toHaveTextContent("Readnever");
   });
@@ -55,11 +57,11 @@ describe("Managing a card", () => {
     expect(await screen.findByRole("heading", { name: "EMIs" })).toBeTruthy();
     expect(screen.getByText("Phone EMI")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Not posted yet" })).toBeTruthy();
-    expect(screen.getByText("Dinner")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Clear Dinner" })).toBeTruthy();
     // Deleting sits inside Edit, away from the figures.
     expect(screen.queryByRole("button", { name: "Delete card" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Edit card" }));
-    expect(screen.getByRole("button", { name: "Delete card" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Delete card" })).toBeTruthy();
     expect((screen.getByRole("form", { name: "Edit Everyday Card" }).querySelector("input") as HTMLInputElement).value).toBe("Everyday Card");
   });
 });

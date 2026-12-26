@@ -138,7 +138,11 @@ export function registerPayments(ctx: Ctx) {
       for (const [k, name] of [["label", "label"], ["amount", "amount_rupees"], ["day_of_month", "day"]] as const)
         if (change[k] === undefined) throw new JoyError(`A new payment needs ${name}.`);
       // Keyed by what it adds, so a retry of the same call adds one (m6).
-      const res = (await client.post("/api/plan/commitment/create", change, `mcp-payment-new:${await shortHash(JSON.stringify(change) + (a.add_anyway ? "|anyway" : ""))}`, a.add_anyway)) as { id?: string };
+      const add = async (key: string) => (await client.post("/api/plan/commitment/create", change, `mcp-payment-new:${key}`, a.add_anyway)) as { id?: string };
+      let res = await add(await shortHash(JSON.stringify(change) + (a.add_anyway ? "|anyway" : "")));
+      // The same payment added, deleted and added again: the key answers with the deleted one, so add it afresh.
+      const here = (await client.get("/api/plan/commitment/list")) as Stored[];
+      if (res.id && !here.some((c) => c.commitment_id === res.id)) res = await add(crypto.randomUUID());
       return `Added ${String(change.label)}${res.id ? ` (${res.id})` : ""}.`;
     },
   );
@@ -156,7 +160,8 @@ export function registerPayments(ctx: Ctx) {
     async ({ commitment_id }: { commitment_id: string }) => {
       const s = await stored(commitment_id);
       const end = thisMonth(new Date());
-      await client.post("/api/plan/commitment/update", { ...asStored(s), end_month: end }, `mcp-payment-end:${commitment_id}:${end}`);
+      // Not keyed by its arguments: ended, taken up again, then ended must apply the third time.
+      await client.post("/api/plan/commitment/update", { ...asStored(s), end_month: end }, `mcp-payment-end:${crypto.randomUUID()}`);
       return `${s.label} ends after ${end}.`;
     },
   );
@@ -208,7 +213,8 @@ export function registerPayments(ctx: Ctx) {
         credit_limit_paise: c.credit_limit_paise,
         pay_from_account_id: c.pay_from_account_id,
       };
-      await client.post("/api/card/update", body, `mcp-card-days:${card_id}:${statement_day}:${due_day}`);
+      // Not keyed by its arguments: 5 and 20, then 6 and 21, then 5 and 20 again must apply the third time.
+      await client.post("/api/card/update", body, `mcp-card-days:${crypto.randomUUID()}`);
       return `${String(c.card_name)}: statement on the ${statement_day}, due on the ${due_day}.`;
     },
   );

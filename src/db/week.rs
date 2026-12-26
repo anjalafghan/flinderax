@@ -49,14 +49,14 @@ pub async fn settings(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Resul
 
 /// Every frozen week, oldest first.
 async fn results(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<Vec<WeekResultIn>> {
-    let rows: Vec<(String, i64, i64, i64, i64, bool)> =
-        sqlx::query_as("SELECT week_start, gym_days, healthy_days, spent_paise, share_paise, good FROM week_results WHERE user_id = ? ORDER BY week_start")
+    let rows: Vec<(String, i64, i64, i64, i64, bool, i64)> =
+        sqlx::query_as("SELECT week_start, gym_days, healthy_days, spent_paise, share_paise, good, COALESCE(reward_units, 5 * good) FROM week_results WHERE user_id = ? ORDER BY week_start")
             .bind(user_id)
             .fetch_all(conn)
             .await?;
     Ok(rows
         .into_iter()
-        .filter_map(|(start, gym, healthy, spent, share, good)| Some(WeekResultIn { week_start: parse_ymd_prefix(&start)?, gym, healthy, spent, share, good }))
+        .filter_map(|(start, gym, healthy, spent, share, good, reward_units)| Some(WeekResultIn { reward_units, week_start: parse_ymd_prefix(&start)?, gym, healthy, spent, share, good }))
         .collect())
 }
 
@@ -183,11 +183,13 @@ async fn card_rows(conn: &mut SqliteConnection, user_id: &str, from: Date, today
     .bind(user_id)
     .bind(from.to_string())
     .bind(today.to_string())
-    .fetch_all(conn)
+    .fetch_all(&mut *conn)
     .await?;
+    let reports = crate::db::money::cards::placed_credits(conn, user_id).await?;
     Ok(rows
         .into_iter()
         .filter_map(|(txn_id, on, direction, amount, category, merchant, card_id)| {
+            let category = crate::db::money::cards::filed_as(&reports, &txn_id, category);
             Some(SpendRowIn {
                 dates_linked: linked.contains(&txn_id),
                 row: BankRow { txn_id, on: parse_ymd_prefix(&on)?, amount, debit: direction == "debit", account_id: card_id, role: Role::Other, spends: false, category, personal_extra: false, pass_through: false, moved: false },
@@ -319,8 +321,8 @@ pub async fn freeze(conn: &mut SqliteConnection, user_id: &str, input: &PlanInpu
     let mut wrote = false;
     for r in due {
         wrote |= sqlx::query(
-            "INSERT INTO week_results (user_id, week_start, gym_days, healthy_days, gym_target, healthy_target, spent_paise, share_paise, good, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+            "INSERT INTO week_results (user_id, week_start, gym_days, healthy_days, gym_target, healthy_target, spent_paise, share_paise, good, created_at, reward_units)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
         )
         .bind(user_id)
         .bind(r.week_start.to_string())
@@ -332,6 +334,7 @@ pub async fn freeze(conn: &mut SqliteConnection, user_id: &str, input: &PlanInpu
         .bind(r.share)
         .bind(r.good)
         .bind(&at)
+        .bind(r.reward_units)
         .execute(&mut *conn)
         .await?
         .rows_affected()

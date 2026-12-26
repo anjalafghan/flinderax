@@ -384,3 +384,46 @@
     font-variant-numeric: tabular-nums;
   }
 }
+
+/* ── phones (under 768px): bigger targets, no zoom on focus, nothing under 13px, a press you can see ── */
+@media (max-width: 767px) {
+  .joy .reg-line a,
+  .joy .reg-more a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .joy .reg-else-form input[type="text"] {
+    font-size: 16px;
+  }
+  .joy .budget-left,
+  .joy .jar-preferences-count {
+    font-size: 13px;
+  }
+  .joy .y-museum-link a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  .joy .mu-ghosts a {
+    min-height: 44px;
+  }
+  .joy .mu-ghost-t,
+  .joy .middle-fine,
+  .joy .p-slips .slip-label {
+    font-size: 13px;
+  }
+}
+/* A press you can see, on touch. .btn and the jump chips are pressed by the springs already. */
+@media (hover: none) {
+  .joy :is(.shake-opt, .filter-clear, .plan-btn, .takeout-btn, .k-year a, .k-month-a, .k-month-open, .k-row-b, .reg-line a, .reg-more a, .middle-toggle, .middle-link a, .pill, .y-museum-link a, .y-mo-a, .mu-ghosts a, .jar-preferences > summary) {
+    transition:
+      scale 180ms cubic-bezier(0.2, 0, 0, 1),
+      filter 180ms cubic-bezier(0.2, 0, 0, 1);
+  }
+  .joy :is(.shake-opt, .filter-clear, .plan-btn, .takeout-btn, .k-year a, .k-month-a, .k-month-open, .k-row-b, .reg-line a, .reg-more a, .middle-toggle, .middle-link a, .pill, .y-museum-link a, .y-mo-a, .mu-ghosts a, .jar-preferences > summary):active {
+    scale: 0.97;
+    filter: brightness(0.85);
+  }
+}

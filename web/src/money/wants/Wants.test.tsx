@@ -142,20 +142,28 @@ describe("Wants", () => {
   test("Move Want B up posts the new order with an Idempotency-Key", async () => {
     const posts = serve();
     renderPage(<Wants />);
-    fireEvent.click(await screen.findByRole("button", { name: "Move Want B up" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit want Want B" }));
+    fireEvent.click(screen.getByRole("button", { name: "Move Want B up" }));
     await waitFor(() => expect(posts.length).toBe(1));
     expect(posts[0]!.url).toBe("/api/wants/order");
     expect(posts[0]!.body).toEqual({ goal_ids: ["b", "a"] });
     expect(posts[0]!.key).toBeTruthy();
+    // The sheet stays open for the next move.
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    cleanup();
+    serve();
+    renderPage(<Wants />);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit want Want A" }));
     expect((screen.getByRole("button", { name: "Move Want A up" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   test("pause and resume from the envelope's menu", async () => {
     const posts = serve({ ...wants, envelopes: [wants.envelopes[0]!, { ...envelopeB, status: "paused" }] });
     renderPage(<Wants />);
-    fireEvent.click(await screen.findByRole("button", { name: "More for Want A" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit want Want A" }));
     fireEvent.click(screen.getByRole("button", { name: "Pause Want A" }));
-    fireEvent.click(screen.getByRole("button", { name: "More for Want B" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Edit want Want B" }));
     fireEvent.click(screen.getByRole("button", { name: "Resume Want B" }));
     await waitFor(() => expect(posts.length).toBe(2));
     expect(posts.map((p) => [p.url, p.body])).toEqual([
@@ -167,11 +175,23 @@ describe("Wants", () => {
   test("a monthly amount goes as typed; the server reads the rupees", async () => {
     const posts = serve();
     renderPage(<Wants />);
-    fireEvent.click(await screen.findByRole("button", { name: "More for Want A" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit want Want A" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Want A a month" }), { target: { value: "3,000" } });
     fireEvent.click(screen.getByRole("button", { name: "Save Want A a month" }));
     await waitFor(() => expect(posts.length).toBe(1));
     expect(posts[0]!).toMatchObject({ url: "/api/wants/monthly", body: { goal_id: "a", monthly: "3,000" } });
+  });
+
+  test("an unsaved monthly amount holds the side actions until it is saved", async () => {
+    serve();
+    renderPage(<Wants />);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit want Want B" }));
+    const side = () => screen.getByRole("button", { name: "Pause Want B" }).closest("fieldset")!;
+    expect(side().disabled).toBe(false);
+    fireEvent.change(screen.getByRole("textbox", { name: "Want B a month" }), { target: { value: "3,000" } });
+    expect(side().disabled).toBe(true);
+    expect(side().contains(screen.getByRole("button", { name: "Bought Want B" }))).toBe(true);
+    expect(screen.getByText("Save the monthly amount first.")).toBeTruthy();
   });
 
   test("bought, paid from Kotak, names the withdrawal and its own figure", async () => {
@@ -180,7 +200,7 @@ describe("Wants", () => {
     globalThis.fetch = f.fetch;
     const posts = f.posts;
     renderPage(<Wants />);
-    fireEvent.click(await screen.findByRole("button", { name: "More for Want B" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit want Want B" }));
     fireEvent.click(screen.getByRole("button", { name: "Bought Want B" }));
     fireEvent.click(await screen.findByRole("radio", { name: "Kotak" }));
     fireEvent.change(screen.getByRole("combobox", { name: "Which withdrawal" }), { target: { value: "debit" } });
@@ -195,7 +215,7 @@ describe("Wants", () => {
     const f = fakeFetch({ "/api/wants": wants, "/api/moves/list": [], "/api/money/questions": [], "/api/dashboard/summary": plan, "/api/card/get_all_cards": cards }, () => ({ ...wants, say: "Bought" }));
     globalThis.fetch = f.fetch;
     renderPage(<Wants />);
-    fireEvent.click(await screen.findByRole("button", { name: "More for Want B" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit want Want B" }));
     fireEvent.click(screen.getByRole("button", { name: "Bought Want B" }));
     fireEvent.click(await screen.findByRole("radio", { name: "A card" }));
     await waitFor(() => expect(screen.getByRole("option", { name: "Main Card" })).toBeTruthy());
@@ -210,7 +230,7 @@ describe("Wants", () => {
   test("bought from the spending account sends the price as typed", async () => {
     const posts = serve();
     renderPage(<Wants />);
-    fireEvent.click(await screen.findByRole("button", { name: "More for Want B" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit want Want B" }));
     fireEvent.click(screen.getByRole("button", { name: "Bought Want B" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Price" }), { target: { value: "6,500" } });
     fireEvent.click(screen.getByRole("button", { name: "Save bought" }));

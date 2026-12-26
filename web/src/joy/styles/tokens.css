@@ -17,6 +17,8 @@
     --rule: hsl(var(--separator));
     /* Blush is Dates' one colour: the draw button, the stamp, the turn. */
     --stamp: hsl(var(--blush));
+    /* Blush as small words is too pale on white: red there, blush in the dark. */
+    --stamp-word: hsl(var(--accent-red));
     --stamp-2: hsl(var(--blush));
     --stamp-ink: hsl(var(--on-blush, 0 0% 4%));
     --stamp-tint: hsl(var(--blush) / 0.18);
@@ -57,6 +59,7 @@
   }
   :where(.dark) & {
     & {
+      --stamp-word: hsl(var(--blush));
       /* dark category tints (the palette itself follows .dark through the app tokens) */
       --tint-home: #4a3f2a;
       --tint-apart: #33304f;
@@ -131,9 +134,17 @@
     white-space: nowrap;
   }
   :focus-visible {
-    outline: 2px solid var(--stamp);
+    outline: 2px solid var(--ink);
     outline-offset: 3px;
     border-radius: 4px;
+  }
+  /* blush is a ring only where it shows: on the dark theme */
+  :where(.dark) & :focus-visible {
+    outline-color: var(--stamp);
+  }
+  /* the gallery and the year's story keep their own colours in both themes */
+  :is(.gw, .ys) :focus-visible {
+    outline-color: currentColor;
   }
   /* ── nav: Jar · Slips · Kept ─────────────────────────────── */
   .top {

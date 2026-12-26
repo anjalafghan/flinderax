@@ -110,7 +110,7 @@ async fn engine(t: &TestApp, s: &Session, at: OffsetDateTime) -> (PlanInput, Pla
 }
 
 /// The bank's texts for `rupees` leaving Kotak and reaching HDFC on `day`, at `at`.
-async fn bank_shows(t: &TestApp, s: &Session, rupees: i64, day: &str, at: OffsetDateTime, refs: u64, credit: bool) {
+pub(super) async fn bank_shows(t: &TestApp, s: &Session, rupees: i64, day: &str, at: OffsetDateTime, refs: u64, credit: bool) {
     let then = app_at(Some(t.db.clone()), at).await;
     ok(&then, s, "/api/ingest/parse", json!({"text": format!("Rs.{rupees} debited from A/c X2222 on {day} trf to SELF Refno {refs}.")})).await;
     if credit {
@@ -1106,4 +1106,22 @@ async fn bought_on_a_card_keeps_the_money_in_kotak_as_card_money() {
     assert_eq!(balance(&t, &p, "kotak").await, KOTAK);
     let held: i64 = t.scalar(&format!("SELECT COUNT(*) FROM take_backs WHERE card_id = '{p}main' AND amount_paise = {saved}")).await;
     assert_eq!(held, 1);
+}
+
+/// Two take backs of one amount, each with its own debit: A's from the day before it was made, B's
+/// from its own day. Tapped days apart, each finds one, and Kotak falls by the two debits alone.
+#[tokio::test]
+async fn two_like_take_backs_each_find_a_debit() {
+    let t = app_at(None, NOW).await;
+    let s = person(&t).await;
+    let p = seed(&t, &s).await;
+    let on = |day: u8| NOW.replace_day(day).unwrap();
+    bank_shows(&t, &s, 1000, "11Dec26", on(11), 430_599_992_100, false).await;
+    let a = take_back(&app_at(Some(t.db.clone()), on(12)).await, &s, &p, 100_000).await;
+    let b = take_back(&app_at(Some(t.db.clone()), on(13)).await, &s, &p, 100_000).await;
+    bank_shows(&t, &s, 1000, "13Dec26", on(13), 430_599_992_200, false).await;
+    for (id, day) in [(a, 14), (b, 17)] {
+        ok(&app_at(Some(t.db.clone()), on(day)).await, &s, "/api/wants/take-back/moved", json!({"take_back_id": id})).await;
+    }
+    assert_eq!(balance(&t, &p, "kotak").await, KOTAK - 200_000);
 }

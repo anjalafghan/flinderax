@@ -4,7 +4,7 @@ import { PillLink, pillClass } from "@/components/ui/panel";
 import type { HeldPart, Plan } from "@/services/generated";
 import { HowLine } from "./HowLine";
 import { inr, shortDate } from "./format";
-import { Sheet } from "./wants/Sheet";
+import { Sheet } from "@/components/ui/sheet";
 import { fixedLine } from "./words";
 
 /** The fixed payments leaving the spending account before payday: amount, paid so far, left. */

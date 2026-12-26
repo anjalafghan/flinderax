@@ -4,9 +4,10 @@ import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { CardDetail, EmiRow, PendingRow } from "@/services/generated";
 import { renderPage } from "@/test/page";
 import { CardForm } from "./CardForm";
-import { Emis } from "./Emis";
+import { CardActions } from "./CardActions";
+import { EmiForm, Emis } from "./Emis";
 import { History } from "./History";
-import { Pending } from "./Pending";
+import { Pending, PendingForm } from "./Pending";
 import { fromHex, toHex } from "./api";
 
 const realFetch = globalThis.fetch;
@@ -88,55 +89,85 @@ describe("The card form", () => {
 
 const emi: EmiRow = { emi_id: "e1", label: "Phone", monthly_paise: 250_000, remaining_principal_paise: 3_000_000, months_left: 12 };
 
+const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
 describe("EMIs", () => {
-  test("lists, adds, edits and deletes", async () => {
-    renderPage(<Emis cardId="c1" emis={[emi]} />);
+  test("a row opens its form", () => {
+    let opened = "";
+    renderPage(<Emis emis={[emi]} onOpen={(e) => (opened = e.emi_id)} />);
     expect(screen.getByRole("listitem")).toHaveTextContent("Phone");
     expect(screen.getByRole("listitem")).toHaveTextContent("₹2,500.00 / month");
+    expect(screen.queryByRole("button", { name: /Delete/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Phone" }));
+    expect(opened).toBe("e1");
+  });
 
-    fireEvent.click(screen.getByRole("button", { name: "Add an EMI" }));
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Laptop" } });
-    fireEvent.change(screen.getByLabelText("Each month (₹)"), { target: { value: "1000" } });
-    fireEvent.change(screen.getByLabelText("Still owed (₹)"), { target: { value: "5000" } });
-    fireEvent.change(screen.getByLabelText("Months left"), { target: { value: "5" } });
+  test("adds one", async () => {
+    renderPage(<EmiForm cardId="c1" onDone={() => {}} />);
+    type("Name", "Laptop");
+    type("Each month (₹)", "1000");
+    type("Still owed (₹)", "5000");
+    type("Months left", "5");
     fireEvent.click(screen.getByRole("button", { name: "Add EMI" }));
     await waitFor(() => expect(posts.length).toBe(1));
     expect(posts[0]).toEqual({ url: "/api/card/emi/create", body: { card_id: "c1", label: "Laptop", monthly: "1000", remaining_principal: "5000", months_left: 5 } });
+  });
 
-    fireEvent.click(screen.getByRole("button", { name: "Edit Phone" }));
-    fireEvent.change(screen.getByLabelText("Months left"), { target: { value: "11" } });
+  test("edits, and deletes after asking", async () => {
+    renderPage(<EmiForm cardId="c1" emi={emi} onDone={() => {}} />);
+    type("Months left", "11");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]!.url).toBe("/api/card/emi/update");
+    expect(posts[0]!.body).toMatchObject({ emi_id: "e1", months_left: 11, monthly: "2500", remaining_principal: "30000" });
+    fireEvent.click(screen.getByRole("button", { name: "Delete EMI" }));
+    expect(posts.length).toBe(1);
+    fireEvent.click(screen.getByRole("button", { name: "Delete this EMI?" }));
     await waitFor(() => expect(posts.length).toBe(2));
-    expect(posts[1]!.url).toBe("/api/card/emi/update");
-    expect(posts[1]!.body).toMatchObject({ emi_id: "e1", months_left: 11, monthly: "2500", remaining_principal: "30000" });
-
-    const del = screen.getByRole("button", { name: "Delete Phone" });
-    fireEvent.click(del);
-    expect(posts.length).toBe(2);
-    fireEvent.click(del);
-    await waitFor(() => expect(posts.length).toBe(3));
-    expect(posts[2]).toEqual({ url: "/api/card/emi/delete", body: { emi_id: "e1" } });
+    expect(posts[1]).toEqual({ url: "/api/card/emi/delete", body: { emi_id: "e1" } });
   });
 });
 
 const charge: PendingRow = { charge_id: "p1", label: "Dinner", amount_paise: 80_000, stale: true };
 
 describe("Not posted yet", () => {
-  test("lists, adds and clears a charge, and says what is old", async () => {
-    renderPage(<Pending cardId="c1" charges={[charge]} stalePaise={80_000} />);
+  test("lists a charge, says what is old, and clears it after asking", async () => {
+    renderPage(<Pending charges={[charge]} stalePaise={80_000} />);
     expect(screen.getByRole("listitem")).toHaveTextContent("Dinner");
     expect(screen.getByText(/₹800.00 is old/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Clear Dinner" }));
+    expect(posts.length).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: "Clear this charge?" }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]).toEqual({ url: "/api/card/pending/clear", body: { charge_id: "p1" } });
+  });
 
-    fireEvent.click(screen.getByRole("button", { name: "Add a charge" }));
-    fireEvent.change(screen.getByLabelText("What for"), { target: { value: "Petrol" } });
-    fireEvent.change(screen.getByLabelText("Amount (₹)"), { target: { value: "500.50" } });
+  test("adds a charge", async () => {
+    renderPage(<PendingForm cardId="c1" onDone={() => {}} />);
+    type("What for", "Petrol");
+    type("Amount (₹)", "500.50");
     fireEvent.click(screen.getByRole("button", { name: "Add charge" }));
     await waitFor(() => expect(posts.length).toBe(1));
     expect(posts[0]).toEqual({ url: "/api/card/pending/create", body: { card_id: "c1", label: "Petrol", amount: "500.50" } });
+  });
+});
 
-    fireEvent.click(screen.getByRole("button", { name: "Clear Dinner" }));
-    await waitFor(() => expect(posts.length).toBe(2));
-    expect(posts[1]).toEqual({ url: "/api/card/pending/clear", body: { charge_id: "p1" } });
+describe("Actions under a card", () => {
+  const cards = [{ card_id: "c1", card_name: "Everyday" }, { card_id: "c2", card_name: "Travel" }];
+
+  test("a charge starts on the front card and goes to the one picked", async () => {
+    renderPage(<CardActions front={cards[0]!} cards={cards} />);
+    fireEvent.click(screen.getByRole("button", { name: "Add a charge" }));
+    const which = screen.getByLabelText("Which card") as HTMLSelectElement;
+    expect(which.value).toBe("c1");
+    type("What for", "Petrol");
+    fireEvent.change(which, { target: { value: "c2" } });
+    expect((screen.getByLabelText("What for") as HTMLInputElement).value).toBe("Petrol");
+    type("Amount (₹)", "500");
+    fireEvent.click(screen.getByRole("button", { name: "Add charge" }));
+    await waitFor(() => expect(posts.some((p) => p.url === "/api/card/pending/create")).toBe(true));
+    expect(posts.find((p) => p.url === "/api/card/pending/create")!.body).toMatchObject({ card_id: "c2" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 });
 

@@ -189,11 +189,55 @@ pub async fn targets(State(state): State<AppState>, Extension((user_id, _)): Use
     Ok(Json(finish_write(&state, &user_id, tx).await?.week).into_response())
 }
 
+use crate::db::practice::{self, Practice, PracticeAction};
+
+async fn practice_get(State(state): State<AppState>, Extension((user, _)): User) -> Result<Json<Practice>, AppError> {
+    // read-only transaction: keep the month counts and its days on one snapshot.
+    let mut tx = state.db.begin().await?;
+    let page = practice::load(&mut tx, &user, state.today()).await?;
+    tx.commit().await?;
+    Ok(Json(page))
+}
+
+async fn practice_post(State(state): State<AppState>, Extension((user, _)): User, Json(action): Json<PracticeAction>) -> Result<Json<Practice>, AppError> {
+    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    let today = state.today();
+    practice::write(&mut tx, &user, today, &crate::time::to_rfc3339(state.now()), action).await?;
+    let page = practice::load(&mut tx, &user, today).await?;
+    tx.commit().await?;
+    Ok(Json(page))
+}
+
+use crate::db::habits::{self, HabitAction};
+use crate::rules::habit_plan::HabitBoard;
+
+async fn habits_get(State(state): State<AppState>, Extension((user, _)): User) -> Result<Json<HabitBoard>, AppError> {
+    // read-only transaction: read the week, manual checks and visible dates together.
+    let mut tx = state.db.begin().await?;
+    let today = state.today();
+    let first = habits::start(&mut tx, &user, today).await?;
+    let page = habits::load(&mut tx, &user, first, today, state.utc_offset_minutes).await?;
+    tx.commit().await?;
+    Ok(Json(page))
+}
+
+async fn habits_post(State(state): State<AppState>, Extension((user, _)): User, Json(action): Json<HabitAction>) -> Result<Json<HabitBoard>, AppError> {
+    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    let today = state.today();
+    let first = habits::start(&mut tx, &user, today).await?;
+    habits::write(&mut tx, &user, first, today, state.utc_offset_minutes, action).await?;
+    let page = habits::load(&mut tx, &user, first, today, state.utc_offset_minutes).await?;
+    tx.commit().await?;
+    Ok(Json(page))
+}
+
 /// The week routes, signed in.
 pub fn routes(state: &AppState) -> Router {
     protected(
         state,
         Router::new()
+            .route("/api/week/habits", get(habits_get).post(habits_post))
+            .route("/api/week/practice", get(practice_get).post(practice_post))
             .route("/api/week", get(week))
             .route("/api/week/year/{year}", get(year))
             .route("/api/week/tick", post(tick))

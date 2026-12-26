@@ -2,7 +2,7 @@
 //! and the life line, in fixed copy built by `rules::today`. One `plan_for`, then the two counts the
 //! plan does not hold (unread bank texts, dates to confirm), each exactly what its own route lists
 //! for the caller, so a partner's sealed surprise is counted as that partner's list counts it.
-//! The treat jar and the People nudge are `None` until their tracks are wired in.
+//! Only cash-backed rewards are offered here.
 
 use axum::{extract::State, routing::get, Extension, Json, Router};
 
@@ -58,8 +58,9 @@ pub async fn today(State(state): State<AppState>, Extension((user_id, _)): User)
         duplicates: duplicates as i64,
     };
     let week = week_brief(&plan.week);
-    let life_line = life_line(&LifeIn { met: week.met, ticked: week.ticked, run: week.run, jar_unlocked_paise: None, catch_ups_due: None });
-    Ok(Json(TodayOut { alerts: alerts(&counts), week, treat_jar_paise: None, people_nudge: None, life_line }))
+    let ready = (plan.treat_jar.on || plan.treat_jar.balance_paise > 0).then(|| crate::rules::money::treats::available(&plan));
+    let life_line = life_line(&LifeIn { met: week.met, ticked: week.ticked, run: week.run, jar_unlocked_paise: ready, catch_ups_due: None });
+    Ok(Json(TodayOut { alerts: alerts(&counts), week, treat_jar_paise: ready, people_nudge: None, life_line }))
 }
 
 /// The Today route, signed in.

@@ -294,8 +294,8 @@ export function CustomDateFold({ fold }: { fold: ReturnType<typeof useFold> }) {
             </button>
           )}
         </div>
-        <details className="k-add-more">
-          <summary>Where, what kind, what it cost (optional)</summary>
+        <div className="k-add-more">
+          <p className="k-label">Where, what kind, what it cost (optional)</p>
           <div className="k-inline">
             <input
               className="k-field"
@@ -332,7 +332,7 @@ export function CustomDateFold({ fold }: { fold: ReturnType<typeof useFold> }) {
               aria-label="What it cost"
             />
           </div>
-        </details>
+        </div>
         <div className="k-inline">
           <button className="k-btn" type="submit" disabled={busy}>
             Keep this day

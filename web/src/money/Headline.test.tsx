@@ -4,7 +4,6 @@ import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import type { Plan } from "@/services/generated";
 import { renderPage } from "@/test/page";
 import { Headline } from "./Headline";
-import { inHandText } from "./words";
 import { fixedLine } from "./words";
 
 afterEach(cleanup);
@@ -49,8 +48,6 @@ describe("Headline (O-1, O-2)", () => {
   test("free to spend, then the money in hand and what each part is held for", () => {
     renderPage(<Headline plan={plan} />);
     expect(screen.getByRole("heading", { name: "Safe to spend" })).toBeTruthy();
-    const want = "₹0 free to spend · ₹4,522 in hand: ₹2,934 for Dates, ₹1,588 for office travel";
-    expect(inHandText(plan)).toBe(want);
     fireEvent.click(screen.getByText("₹4,522 in hand"));
     // Each held part is tappable.
     expect(screen.getByRole("button", { name: "₹2,934 for Dates" })).toBeTruthy();
@@ -85,11 +82,6 @@ describe("Headline (O-1, O-2)", () => {
     const sheet = screen.getByRole("dialog", { name: "₹2,934 for Dates" });
     expect(within(sheet).getByRole("list", { name: "Dates this month" }).textContent).toBe("Dates budget₹16,000Spent on dates₹13,066Left₹2,934");
     expect(within(sheet).getByRole("link", { name: "Open Dates" }).getAttribute("href")).toBe("/joy");
-  });
-
-  test("short: what is held is more than what is in hand", () => {
-    const short = { ...plan, in_hand: { in_hand_paise: 100_000, free_paise: 0, short_paise: 58_800, held: [{ kind: "fixed", label: "office travel", paise: 158_800, ref_id: "office" }] } } as Plan;
-    expect(inHandText(short)).toBe("₹0 free to spend · ₹1,000 in hand: ₹1,588 for office travel; ₹588 short");
   });
 
   test("a fixed payment's line", () => {

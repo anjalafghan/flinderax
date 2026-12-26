@@ -323,15 +323,17 @@ export default function PlanningPage() {
       {!data && !error && <CardsSkeleton label="Loading the review" />}
       {data &&
         (editing !== null ? (
-          <Editor
-            initial={data}
-            at={editing}
-            close={(ok) => {
-              edit(null);
-              setSaved(ok);
-              window.scrollTo(0, 0);
-            }}
-          />
+          <Panel>
+            <Editor
+              initial={data}
+              at={editing}
+              close={(ok) => {
+                edit(null);
+                setSaved(ok);
+                window.scrollTo(0, 0);
+              }}
+            />
+          </Panel>
         ) : (
           <Results
             data={data}

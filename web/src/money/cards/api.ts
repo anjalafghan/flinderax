@@ -1,3 +1,4 @@
+import { commitmentKeys } from "../fixed/api";
 // The Cards pages' reads and writes (next's existing card routes). Writes go through the
 // Money place's `useWrite` (an Idempotency-Key per submit; the plan refreshes after), and refresh
 // every card query too: they all sit under `moneyKeys.cards`.
@@ -77,9 +78,9 @@ export const useUpdateCard = () => useWrite<CardBody>("/api/card/update", [money
 export const useDeleteCard = () => useWrite<{ card_id: string }>("/api/card/delete", [moneyKeys.cards]);
 /** Clears the card's figures (the history) and starts again. */
 export const useResetCard = () => useWrite<{ card_id: string }>("/api/card/reset", [moneyKeys.cards]);
-export const useCreateEmi = () => useWrite<EmiBody>("/api/card/emi/create", [moneyKeys.cards]);
-export const useUpdateEmi = () => useWrite<EmiBody>("/api/card/emi/update", [moneyKeys.cards]);
-export const useDeleteEmi = () => useWrite<{ emi_id: string }>("/api/card/emi/delete", [moneyKeys.cards]);
+export const useCreateEmi = () => useWrite<EmiBody>("/api/card/emi/create", [moneyKeys.cards, commitmentKeys.all]);
+export const useUpdateEmi = () => useWrite<EmiBody>("/api/card/emi/update", [moneyKeys.cards, commitmentKeys.all]);
+export const useDeleteEmi = () => useWrite<{ emi_id: string }>("/api/card/emi/delete", [moneyKeys.cards, commitmentKeys.all]);
 export const useCreatePending = () => useWrite<{ card_id: string; label: string; amount: string }>("/api/card/pending/create", [moneyKeys.cards]);
 export const useClearPending = () => useWrite<{ charge_id: string }>("/api/card/pending/clear", [moneyKeys.cards]);
 

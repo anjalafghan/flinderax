@@ -28,7 +28,8 @@ function PlainFace({ card }: { card: CardListItem }) {
       <span>{card.card_bank}</span>
       <i />
       <span className="font-mono">•••• {card.last_4_digits ?? "••••"}</span>
-      <span>{card.card_name}</span>
+      {/* The far corner is the second colour, so its words answer to that one. */}
+      <span className={luminous(card.card_secondary_color) ? "ink-dark" : "ink-light"}>{card.card_name}</span>
     </span>
   );
 }

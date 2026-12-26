@@ -3,6 +3,7 @@ import { cleanup, render } from "@testing-library/react";
 
 import { moveBetween } from "./move";
 import { forgetSeen, lastSeen } from "./last-seen";
+import { useGain } from "./useGain";
 import { RollingMoney } from "./RollingMoney";
 
 afterEach(() => {
@@ -43,4 +44,36 @@ describe("RollingMoney", () => {
     cleanup();
     expect(render(<RollingMoney id="safe" paise={300} />).container.querySelector(".roll")).toBeNull();
   });
+});
+
+
+test("a milestone plays on an increase only and stops on undo", () => {
+  function Milestone({ count }: { count: number }) {
+    const ref = useGain(count);
+    return <span ref={ref}>{count}</span>;
+  }
+  const { container, rerender } = render(<Milestone count={1} />);
+  const el = container.querySelector("span")!;
+  expect(el.getAnimations()).toHaveLength(0);
+  rerender(<Milestone count={2} />);
+  expect(el.getAnimations()).toHaveLength(1);
+  rerender(<Milestone count={1} />);
+  expect(el.getAnimations()).toHaveLength(0);
+});
+
+test("a reduced-motion milestone updates without a beat", () => {
+  const original = window.matchMedia;
+  window.matchMedia = () => ({ matches: true }) as MediaQueryList;
+  try {
+    function Milestone({ count }: { count: number }) {
+      const ref = useGain(count);
+      return <span ref={ref}>{count}</span>;
+    }
+    const { container, rerender } = render(<Milestone count={0} />);
+    rerender(<Milestone count={1} />);
+    expect(container.textContent).toBe("1");
+    expect(container.querySelector("span")!.getAnimations()).toHaveLength(0);
+  } finally {
+    window.matchMedia = original;
+  }
 });

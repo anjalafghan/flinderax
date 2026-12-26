@@ -26,9 +26,12 @@ pub fn apply(input: &mut PlanInput, writes: &[TreatWrite]) {
                     t.moved_on = Some(today);
                 }
                 let accts = Accounts::of(&input.accounts);
+                // What the bank showed before the tap has moved the balances already.
+                let left = input.treat.already_left.iter().find(|l| &l.take_back_id == take_back_id);
+                let (out, into) = left.map_or((*amount, *amount), |l| (0, amount.saturating_sub(l.landed).max(0)));
                 let ids = (accts.reserve.first().map(|a| a.id.clone()), accts.spend.first().map(|a| a.id.clone()));
                 if let (Some(from), Some(to)) = ids {
-                    for (id, signed) in [(from, -amount), (to, *amount)] {
+                    for (id, signed) in [(from, -out), (to, into)] {
                         if let Some(a) = input.accounts.iter_mut().find(|a| a.id == id) {
                             a.balance = a.balance.saturating_add(signed);
                         }

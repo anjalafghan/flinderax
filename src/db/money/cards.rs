@@ -2,7 +2,7 @@
 //! snapshot, EMIs and pending charges (the old `card_cycle::load_breakdowns`), and what was spent
 //! on it this pay period (the old `spent_this_period`). `today` is bound; nothing reads the clock.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use serde::Serialize;
 use sqlx::SqliteConnection;
@@ -12,6 +12,7 @@ use crate::rules::{
     dates::parse_ymd_prefix,
     money::{
         calendar::{due_date_for, last_statement_date, month_index, next_statement_date, parse_year_month},
+        card_payment::{in_two_parts, same_payments, SAME_PAYMENT_DAYS},
         card_spend::{CardSnaps, Snap},
         cards::{after_statement, card_amounts, emi_effective, CardNumbers},
         input::EmiIn,
@@ -116,6 +117,8 @@ struct Activity {
     category: String,
     /// The account a payment the person placed on the card left.
     paid_from: Option<String>,
+    /// The row's order among those of one instant.
+    seq: i64,
 }
 
 // A forwarded alert's purchase time matters, not when it was pasted. For
@@ -132,34 +135,101 @@ impl Activity {
     }
 }
 
+/// A payment the person said was for a card, with the credit on that card that reports it too (two
+/// when its bank credited it in two parts).
+struct Placed {
+    row: Activity,
+    reported_by: Vec<String>,
+}
+
+/// Every payment the person placed on a card (`card_payments`), as known at `at`, each with the
+/// card's own credits for it (`card_payment::same_payments`, then `in_two_parts`, card by card). All of them, whatever
+/// days are being read: which payment a credit reports must not change with the days asked about.
+async fn placed(conn: &mut SqliteConnection, user_id: &str, at: Option<&str>) -> sqlx::Result<Vec<Placed>> {
+    let rows: Vec<Activity> = sqlx::query_as(
+        "SELECT p.card_id, t.txn_id, t.occurred_on, t.occurred_time, t.created_at, 'credit' AS direction, t.amount_paise, 'transfer' AS category, a.name AS paid_from, t.rowid AS seq
+           FROM card_payments p JOIN transactions t ON t.txn_id = p.txn_id JOIN accounts a ON a.account_id = t.account_id
+          WHERE p.user_id = ?1 AND p.card_id IS NOT NULL AND (?2 IS NULL OR t.created_at <= ?2)
+          ORDER BY t.occurred_on, t.rowid",
+    )
+    .bind(user_id)
+    .bind(at)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut out: Vec<Placed> = rows.into_iter().map(|row| Placed { row, reported_by: Vec::new() }).collect();
+    let Some(first) = out.iter().filter_map(|p| parse_ymd_prefix(&p.row.occurred_on)).min() else { return Ok(out) };
+    let credits: Vec<(String, String, String, i64, String)> = sqlx::query_as(
+        "SELECT card_id, txn_id, occurred_on, amount_paise, category FROM transactions
+          WHERE user_id = ?1 AND card_id IS NOT NULL AND account_id IS NULL AND direction = 'credit' AND category IN ('transfer', 'refund')
+            AND occurred_on >= ?2 AND (?3 IS NULL OR created_at <= ?3)
+          ORDER BY occurred_on, rowid",
+    )
+    .bind(user_id)
+    .bind((first - Duration::days(SAME_PAYMENT_DAYS)).to_string())
+    .bind(at)
+    .fetch_all(conn)
+    .await?;
+    let cards: BTreeSet<String> = out.iter().map(|p| p.row.card_id.clone()).collect();
+    for card in cards {
+        let paid: Vec<(usize, (Date, i64))> =
+            out.iter().enumerate().filter(|(_, p)| p.row.card_id == card).filter_map(|(i, p)| Some((i, (parse_ymd_prefix(&p.row.occurred_on)?, p.row.amount_paise)))).collect();
+        let seen: Vec<(&str, bool, (Date, i64))> =
+            credits.iter().filter(|c| c.0 == card).filter_map(|c| Some((c.1.as_str(), c.4 == "transfer", (parse_ymd_prefix(&c.2)?, c.3)))).collect();
+        let (debits, own): (Vec<_>, Vec<_>) = (paid.iter().map(|p| p.1).collect(), seen.iter().map(|c| c.2).collect());
+        let mut used = HashSet::new();
+        for (d, c) in same_payments(&debits, &own) {
+            used.insert(seen[c].0);
+            out[paid[d].0].reported_by.push(seen[c].0.to_string());
+        }
+        let open: Vec<_> = paid.iter().filter(|p| out[p.0].reported_by.is_empty()).collect();
+        let free: Vec<_> = seen.iter().filter(|c| c.1 && !used.contains(c.0)).collect();
+        for (d, parts) in in_two_parts(&open.iter().map(|p| p.1).collect::<Vec<_>>(), &free.iter().map(|c| c.2).collect::<Vec<_>>()) {
+            out[open[d].0].reported_by.extend(parts.iter().map(|&c| free[c].0.to_string()));
+        }
+    }
+    Ok(out)
+}
+
+/// The cards' own credits that report a payment the person placed: they explain no other.
+pub async fn placed_credits(conn: &mut SqliteConnection, user_id: &str) -> sqlx::Result<HashSet<String>> {
+    Ok(placed(conn, user_id, None).await?.into_iter().flat_map(|p| p.reported_by).collect())
+}
+
+/// What a card's row is filed as, for the money: a credit that reports a placed payment
+/// (`reports`, [`placed_credits`]) is a payment, even where its wording was read as a refund. The one
+/// rule for the bill, the month's card spending and the week's.
+pub fn filed_as(reports: &HashSet<String>, txn_id: &str, category: String) -> String {
+    if reports.contains(txn_id) { "transfer".into() } else { category }
+}
+
 /// What happened on the cards from `from` to `to` (as known at `at`), in time order: the rows on a
 /// card, and the payments the person said were for one (`card_payments`). A payment the card's own
-/// bank reported too (same amount, within `SAME_PAYMENT_DAYS`) counts once, as the bank's.
+/// bank reported too ([`placed`]) counts once, as the bank's: its day, and its amount, which is what
+/// came off the card ([`filed_as`]).
 async fn activity(conn: &mut SqliteConnection, user_id: &str, only_card: Option<&str>, from: &str, to: &str, at: Option<&str>) -> sqlx::Result<Vec<Activity>> {
-    sqlx::query_as(
+    let mut rows: Vec<Activity> = sqlx::query_as(
         "SELECT card_id, txn_id, occurred_on, occurred_time, created_at, direction, amount_paise, category, NULL AS paid_from, rowid AS seq
            FROM transactions
           WHERE user_id = ?1 AND card_id IS NOT NULL AND account_id IS NULL AND (?2 IS NULL OR card_id = ?2)
-            AND occurred_on BETWEEN ?3 AND ?4 AND (?5 IS NULL OR created_at <= ?5)
-         UNION ALL
-         SELECT p.card_id, t.txn_id, t.occurred_on, t.occurred_time, t.created_at, 'credit', t.amount_paise, 'transfer', a.name, t.rowid
-           FROM card_payments p JOIN transactions t ON t.txn_id = p.txn_id JOIN accounts a ON a.account_id = t.account_id
-          WHERE p.user_id = ?1 AND p.card_id IS NOT NULL AND (?2 IS NULL OR p.card_id = ?2)
-            AND t.occurred_on BETWEEN ?3 AND ?4 AND (?5 IS NULL OR t.created_at <= ?5)
-            AND NOT EXISTS (
-                SELECT 1 FROM transactions c WHERE c.user_id = ?1 AND c.card_id = p.card_id AND c.direction = 'credit'
-                   AND c.category IN ('transfer', 'refund') AND c.amount_paise = t.amount_paise
-                   AND abs(julianday(c.occurred_on) - julianday(t.occurred_on)) <= ?6 AND (?5 IS NULL OR c.created_at <= ?5))
-          ORDER BY occurred_on, occurred_time, created_at, seq",
+            AND occurred_on BETWEEN ?3 AND ?4 AND (?5 IS NULL OR created_at <= ?5)",
     )
     .bind(user_id)
     .bind(only_card)
     .bind(from)
     .bind(to)
     .bind(at)
-    .bind(crate::rules::money::card_payment::SAME_PAYMENT_DAYS)
-    .fetch_all(conn)
-    .await
+    .fetch_all(&mut *conn)
+    .await?;
+    let placed = placed(conn, user_id, at).await?;
+    let reports: HashSet<String> = placed.iter().flat_map(|p| p.reported_by.iter().cloned()).collect();
+    for r in &mut rows {
+        r.category = filed_as(&reports, &r.txn_id, std::mem::take(&mut r.category));
+    }
+    rows.extend(placed.into_iter().filter(|p| p.reported_by.is_empty()).map(|p| p.row).filter(|r| {
+        only_card.is_none_or(|c| c == r.card_id) && (from..=to).contains(&r.occurred_on.as_str())
+    }));
+    rows.sort_by(|a, b| (&a.occurred_on, &a.occurred_time, &a.created_at, a.seq).cmp(&(&b.occurred_on, &b.occurred_time, &b.created_at, b.seq)));
+    Ok(rows)
 }
 
 /// When each card's figures were last read (`…Z`).
@@ -391,11 +461,13 @@ pub async fn card_spends(conn: &mut SqliteConnection, user_id: &str, from: Date,
     .bind(user_id)
     .bind(from.to_string())
     .bind(to.to_string())
-    .fetch_all(conn)
+    .fetch_all(&mut *conn)
     .await?;
+    let reports = placed_credits(conn, user_id).await?;
     Ok(rows
         .into_iter()
         .filter_map(|(txn_id, card_id, on, direction, amount, category)| {
+            let category = filed_as(&reports, &txn_id, category);
             Some(crate::rules::money::input::CardRow { txn_id, card_id, on: crate::rules::dates::parse_ymd_prefix(&on)?, amount, debit: direction == "debit", category })
         })
         .collect())

@@ -182,6 +182,18 @@ fn the_rail_order_keeps_each_reader_right() {
 }
 
 #[test]
+fn a_card_credit_is_a_payment_in_or_a_refund() {
+    let owner = Owner { holder_names: &[] };
+    let kind = |text: &str| structure(&Input { text, direction: Direction::Credit, on_card: true, wording: Wording::Statement { parts: &narration::parse(text) }, owner: &owner }).category;
+    for paid in ["BPPY PYMT BD016000AAAAAAAAAAAA", "BPPY CC PYMT 000000000000", "CREDIT CARD PYMT", "BBPS PAYMENT", "NETBANKING PAYMENT THANK YOU"] {
+        assert_eq!(kind(paid), Some("transfer"), "{paid}");
+    }
+    for back in ["AMAZON RETAIL MUMBAI", "PYMTS AND CO MUMBAI", "REFUND PYMT ACME STORES", "UPI REFUND ACME STORES", "ACME STORES PAYMENT REVERSAL", "CASHBACK", "LATE PYMT FEE WAIVER", "LATE PYMT CHARGES", "PYMT INTEREST ADJ", "LATE PAYMENT FEE WAIVED"] {
+        assert_eq!(kind(back), Some("refund"), "{back}");
+    }
+}
+
+#[test]
 fn a_bank_debit_says_card_bill_sip_or_atm() {
     let names = holders();
     let owner = Owner { holder_names: &names };

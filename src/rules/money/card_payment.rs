@@ -15,11 +15,54 @@ use super::how::format_inr;
 use super::input::PlanInput;
 use super::questions::LedgerRow;
 use crate::rules::classify::pays_card_bill;
-use crate::rules::pairing::nearest_pairs;
+use crate::rules::pairing::most_pairs;
 
-/// How far apart a bank debit and the card's own record of the same payment may be. The loader's
-/// SQL (`db::money::cards::activity`) uses the same number.
+/// How far apart a bank debit and the card's own record of the same payment may be.
 pub const SAME_PAYMENT_DAYS: i64 = 3;
+/// How much more than the debit the card may be credited for the same payment: ₹5. A payment app
+/// can round a bill up or add a small reward of its own; it never credits less than was paid.
+pub const SAME_PAYMENT_EXTRA: i64 = 500;
+
+/// How much more than `debit` a card was credited, when that can still be the same payment.
+fn extra(debit: i64, credit: i64) -> Option<i64> {
+    let extra = credit.saturating_sub(debit);
+    (0..=SAME_PAYMENT_EXTRA).contains(&extra).then_some(extra)
+}
+
+fn days_apart(a: Date, b: Date) -> Option<i64> {
+    let days = (a - b).whole_days().abs();
+    (days <= SAME_PAYMENT_DAYS).then_some(days)
+}
+
+/// Which of the cards' own credits report which bank debits: (debit index, credit index), both
+/// lists as (day, amount) in the order they came. A credit is a debit's when it is of its amount up
+/// to [`SAME_PAYMENT_EXTRA`] more, within [`SAME_PAYMENT_DAYS`]. One to one, so two payments never
+/// share a credit; as many as can be paired are (a payment left without its credit would come off
+/// the card twice), then the closest amounts, then the closest days.
+pub fn same_payments(debits: &[(Date, i64)], credits: &[(Date, i64)]) -> Vec<(usize, usize)> {
+    most_pairs(debits.len(), credits.len(), |d, c| {
+        let (d, c) = (debits[d], credits[c]);
+        Some(extra(d.1, c.1)? * 1_000 + days_apart(d.0, c.0)?)
+    })
+}
+
+/// A payment the card's bank credited in two parts: for each of `debits` in order, the two of
+/// `credits` (those no payment has, filed as payments) within [`SAME_PAYMENT_DAYS`] of it that add
+/// up to it, by the same allowance, the closest first. (debit index, the two credits' indexes).
+pub fn in_two_parts(debits: &[(Date, i64)], credits: &[(Date, i64)]) -> Vec<(usize, [usize; 2])> {
+    let mut used = vec![false; credits.len()];
+    let mut out = Vec::new();
+    for (i, d) in debits.iter().enumerate() {
+        let near: Vec<(usize, i64)> = (0..credits.len()).filter(|&c| !used[c]).filter_map(|c| Some((c, days_apart(d.0, credits[c].0)?))).collect();
+        let pairs = near.iter().enumerate().flat_map(|(k, a)| near[k + 1..].iter().map(move |b| (a, b)));
+        let best = pairs.filter_map(|(a, b)| Some((extra(d.1, credits[a.0].1.saturating_add(credits[b.0].1))?, a.1 + b.1, [a.0, b.0]))).min();
+        if let Some((_, _, parts)) = best {
+            parts.iter().for_each(|&c| used[c] = true);
+            out.push((i, parts));
+        }
+    }
+    out
+}
 
 /// One card as it stood when the payment left.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,7 +126,8 @@ pub struct CardPaymentOut {
 
 /// The debits of `[from, today]` whose words pay a card's bill and nothing has placed yet:
 /// `settled` holds those answered, linked to a move or passing through CRED; `on_cards` the
-/// payments the cards' own banks reported (each explains one debit of its amount).
+/// payments the cards' own banks reported that no placed payment has taken (each explains one
+/// debit, [`same_payments`]).
 pub fn unplaced<'a>(rows: &'a [LedgerRow], settled: &HashSet<String>, on_cards: &[(Date, i64)], from: Date, today: Date) -> Vec<&'a LedgerRow> {
     let pays = |r: &LedgerRow| [r.merchant.as_deref(), r.raw.as_deref()].into_iter().flatten().any(pays_card_bill);
     let mut paid: Vec<&LedgerRow> = rows
@@ -91,7 +135,8 @@ pub fn unplaced<'a>(rows: &'a [LedgerRow], settled: &HashSet<String>, on_cards: 
         .filter(|r| r.debit && r.amount > 0 && r.on >= from && r.on <= today && r.category == "transfer" && !settled.contains(&r.txn_id) && pays(r))
         .collect();
     paid.sort_by(|a, b| (a.on, &a.txn_id).cmp(&(b.on, &b.txn_id)));
-    let seen: HashSet<usize> = nearest_pairs(&paid, on_cards, SAME_PAYMENT_DAYS, |r, (_, amount)| *amount == r.amount, |_, _| ()).into_iter().map(|(p, _)| p).collect();
+    let debits: Vec<(Date, i64)> = paid.iter().map(|r| (r.on, r.amount)).collect();
+    let seen: HashSet<usize> = same_payments(&debits, on_cards).into_iter().map(|(p, _)| p).collect();
     paid.into_iter().enumerate().filter(|(i, _)| !seen.contains(i)).map(|(_, r)| r).collect()
 }
 
@@ -193,6 +238,31 @@ mod tests {
         let from = date!(2026 - 11 - 09);
         assert_eq!(ids(unplaced(&rows, &HashSet::new(), &[(date!(2026 - 12 - 21), 700)], from, today)).len(), 1);
         assert_eq!(ids(unplaced(&rows[..1], &HashSet::new(), &[(date!(2026 - 12 - 24), 700)], from, today)), ["a"], "4 days apart");
-        assert_eq!(ids(unplaced(&rows[..1], &HashSet::new(), &[(date!(2026 - 12 - 20), 701)], from, today)), ["a"], "another amount");
+        let one = |credit: i64| ids(unplaced(&rows[..1], &HashSet::new(), &[(date!(2026 - 12 - 20), credit)], from, today)).len();
+        assert_eq!((one(699), one(701), one(700 + SAME_PAYMENT_EXTRA), one(701 + SAME_PAYMENT_EXTRA)), (1, 0, 0, 1), "up to ₹5 more, never less");
+    }
+
+    #[test]
+    fn each_credit_reports_one_payment_and_as_many_as_can_be() {
+        let (d1, d2, d3) = (date!(2026 - 12 - 20), date!(2026 - 12 - 21), date!(2026 - 12 - 22));
+        // An exact match that would leave another payment without its credit gives way.
+        assert_eq!(same_payments(&[(d1, 499_700), (d1, 500_000)], &[(d1, 500_000), (d1, 500_300)]), [(0, 0), (1, 1)]);
+        // So does a nearer day.
+        assert_eq!(same_payments(&[(d1, 500_000), (date!(2026 - 12 - 24), 500_000)], &[(d3, 500_000), (date!(2026 - 12 - 17), 500_000)]), [(0, 1), (1, 0)]);
+        // Two like payments on nearby days, one credit: the second is still unreported.
+        assert_eq!(same_payments(&[(d1, 500_000), (d2, 500_000)], &[(d2, 500_042)]).len(), 1);
+        assert_eq!(same_payments(&[(d1, 500_000), (d2, 500_000)], &[(d2, 500_042), (d3, 500_000)]).len(), 2);
+        // The nearer credit is ₹3 more than the first; it is the second's to the paisa.
+        assert_eq!(same_payments(&[(d1, 499_700), (d1, 500_000)], &[(d1, 500_000), (d3, 499_700)]), [(0, 1), (1, 0)]);
+        assert!(same_payments(&[(d1, 500_000)], &[(date!(2026 - 12 - 24), 500_000)]).is_empty(), "4 days apart");
+    }
+
+    #[test]
+    fn two_credits_can_report_one_payment() {
+        let d = date!(2026 - 12 - 20);
+        assert_eq!(in_two_parts(&[(d, 499_700)], &[(d, 300_000), (d, 50_000), (d, 199_700)]), [(0, [0, 2])]);
+        assert!(in_two_parts(&[(d, 499_700)], &[(d, 300_000), (d, 199_699)]).is_empty(), "less than was paid");
+        assert!(in_two_parts(&[(d, 499_700)], &[(d, 300_000), (date!(2026 - 12 - 24), 199_700)]).is_empty(), "4 days apart");
+        assert_eq!(in_two_parts(&[(d, 499_700), (d, 499_700)], &[(d, 300_000), (d, 199_700)]).len(), 1, "each part once");
     }
 }

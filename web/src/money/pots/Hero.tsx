@@ -5,7 +5,7 @@ import { PillLink, Panel, SectionHead } from "@/components/ui/panel";
 import type { FixedBox, Plan } from "@/services/generated";
 import { HowLine } from "../HowLine";
 import { inr } from "../format";
-import { Sheet } from "../wants/Sheet";
+import { Sheet } from "@/components/ui/sheet";
 import { DateCheck } from "./DateCheck";
 import { Link } from "react-router-dom";
 import "./overview.css";

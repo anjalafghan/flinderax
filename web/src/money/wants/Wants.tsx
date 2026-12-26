@@ -1,24 +1,19 @@
 import { useState } from "react";
 
 import { Panel, SectionHead, pillClass } from "@/components/ui/panel";
+import { CardsSkeleton } from "@/components/ui/skeleton";
 import type { EnvelopeOut, TakeBackOut, Term } from "@/services/generated";
 import { inr } from "../format";
 import { AffordSheet } from "./AffordSheet";
 import { EnvelopeRow } from "./EnvelopeRow";
-import { TakeBackSheet } from "./TakeBackSheet";
-import { useCancelTakeBack, useMovedBack, useOrder, useWants } from "./api";
+import { BudgetList } from "../BudgetList";
+import { WantSheet } from "./WantSheet";
+import { reordered, useCancelTakeBack, useMovedBack, useOrder, useWants } from "./api";
 
 /** A how term as a line: the first as it is, the rest signed ("−₹16,000", "+₹2,000"). */
 function signed(t: Term, i: number): string {
   if (i === 0) return inr(t.paise);
   return t.paise < 0 ? `−${inr(-t.paise)}` : `+${inr(t.paise)}`;
-}
-
-/** The ids in list order with `id` moved to `to` (an index in that order). */
-function reordered(envelopes: EnvelopeOut[], id: string, to: number): string[] {
-  const ids = envelopes.map((e) => e.id).filter((x) => x !== id);
-  ids.splice(Math.max(0, Math.min(to, ids.length)), 0, id);
-  return ids;
 }
 
 /**
@@ -29,7 +24,7 @@ function reordered(envelopes: EnvelopeOut[], id: string, to: number): string[] {
 export function Wants() {
   const wants = useWants();
   const order = useOrder();
-  const [takeBack, setTakeBack] = useState<EnvelopeOut | null>(null);
+  const [editing, setEditing] = useState<EnvelopeOut | null>(null);
   const [affording, setAffording] = useState(false);
   const w = wants.data;
   if (wants.error)
@@ -38,8 +33,10 @@ export function Wants() {
         The wants didn't load: {wants.error.message}
       </Panel>
     );
-  if (!w) return null;
+  if (!w) return <CardsSkeleton label="Loading wants" rows={[4, 2]} />;
   const envelopes = [...w.envelopes].sort((a, b) => a.position - b.position);
+  // The sheet stays open through a move, so it reads the envelope as it is now.
+  const open = editing && (envelopes.find((e) => e.id === editing.id) ?? editing);
   const move = (id: string, to: number) => order.submit({ goal_ids: reordered(envelopes, id, to) });
   return (
     <section aria-labelledby="wants-h" className="flex flex-col gap-3">
@@ -65,24 +62,15 @@ export function Wants() {
         </div>
       </Panel>
       {envelopes.length > 0 && (
-        <ul aria-label="Envelopes" className="m-0 grid list-none gap-3 p-0 md:grid-cols-2">
-          {envelopes.map((e, i) => (
-            <EnvelopeRow
-              key={e.id}
-              envelope={e}
-              first={i === 0}
-              last={i === envelopes.length - 1}
-              pending={order.isPending}
-              onMove={(by) => move(e.id, i + by)}
-              onDropOn={(dragged) => move(dragged, envelopes.findIndex((x) => x.id === e.id))}
-              onTakeBack={() => setTakeBack(e)}
-            />
-          ))}
-        </ul>
+        <BudgetList rows={envelopes} label="Envelopes" className="m-0 grid list-none gap-3 p-0 md:grid-cols-2">
+          {(e, i) => (
+            <EnvelopeRow key={e.id} envelope={e} onDropOn={(dragged) => move(dragged, i)} onEdit={() => setEditing(e)} />
+          )}
+        </BudgetList>
       )}
       {order.error && <p className="m-0 text-body-sm text-accent-red">{order.error.message}</p>}
       <TakeBacks takeBacks={w.take_backs} />
-      {takeBack && <TakeBackSheet envelope={takeBack} onClose={() => setTakeBack(null)} />}
+      {open && <WantSheet envelope={open} onDone={() => setEditing(null)} />}
       {affording && <AffordSheet wants={w} onClose={() => setAffording(false)} />}
     </section>
   );

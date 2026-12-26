@@ -36,8 +36,6 @@ pub const TREAT_MAX_PAISE: i64 = 500_000;
 pub const PROPOSAL_BPS: i64 = 500;
 /// Unlocked money carries for up to this many months' budget (S4-14).
 pub const CAP_MONTHS: i64 = 3;
-/// A good week unlocks one quarter of its period's line.
-pub const QUARTERS: i64 = 4;
 /// The `goal_id` of a withdrawal's draw on the jar's locked money (S4-M20).
 pub const TREAT_JAR_REF: &str = "treat_jar";
 
@@ -112,6 +110,15 @@ pub struct ClaimIn {
     pub take_back_id: Option<String>,
 }
 
+/// A treat's take back still to move whose money the bank already shows leaving the reserve: a debit
+/// of its amount, on or after its day, that nothing else holds (`db::money::tap_links::already_left`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AlreadyLeft {
+    pub take_back_id: String,
+    /// What of it the bank shows in the spending account too.
+    pub landed: i64,
+}
+
 /// Everything the engine reads about the jar (`PlanInput.treat`, `db::money::treats::load`).
 #[derive(Debug, Clone, Default)]
 pub struct TreatIn {
@@ -130,9 +137,11 @@ pub struct TreatIn {
     pub last_period_sip_paise: i64,
     pub treats: Vec<TreatListIn>,
     pub claims: Vec<ClaimIn>,
-    /// Every decided week (frozen, or ended): its start and whether it was good. Derived by
+    /// The enjoyed treats whose money has really moved, to be confirmed whatever the reserve holds.
+    pub already_left: Vec<AlreadyLeft>,
+    /// Every decided week (frozen, or ended): its start and its reward units (5 for a good week). Derived by
     /// `plan()` (`replay`), never by the loader.
-    pub decided: Vec<(Date, bool)>,
+    pub decided: Vec<(Date, i64)>,
     /// Answered withdrawals' draws on the jar's locked money: (day, paise). Derived by `plan()`.
     pub draws: Vec<(Date, i64)>,
 }
@@ -166,7 +175,17 @@ pub struct TreatProposal {
 /// The jar today.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 pub struct TreatJarOut {
-    /// The jar has started (`since` on or before this period).
+    /// Already consumed after a transfer correction. Never available to spend.
+    #[serde(skip)]
+    #[ts(skip)]
+    pub shortfall: i64,
+    #[serde(skip)]
+    #[ts(skip)]
+    pub earned_units: i64,
+    #[serde(skip)]
+    #[ts(skip)]
+    pub filled_now: i64,
+    /// The jar is enabled and has started.
     pub on: bool,
     /// This period's line (the budget it was frozen at, else today's).
     pub budget_paise: i64,
@@ -184,15 +203,16 @@ pub struct TreatJarOut {
     pub sweeps_due: Vec<SweepDue>,
     pub proposal: Option<TreatProposal>,
     pub how: How,
-    /// The decided weeks it read (start, good): what treats count their weeks from.
+    /// The decided weeks it read (start, reward units): what treats count their weeks from.
     #[serde(skip)]
     #[ts(skip)]
-    pub decided: Vec<(Date, bool)>,
+    pub decided: Vec<(Date, i64)>,
 }
 
 impl Default for TreatJarOut {
     fn default() -> Self {
         TreatJarOut {
+            shortfall: 0, earned_units: 0, filled_now: 0,
             on: false,
             budget_paise: 0,
             line_paise: 0,
@@ -259,11 +279,10 @@ pub fn reserved(goals: &[GoalIn], rest_savings: i64, today: Date) -> (i64, usize
     (out, last + 1)
 }
 
-/// What `filled` unlocks with `good_weeks` decided good weeks: a quarter of `budget` each, at most
-/// four, never more than was filled.
-pub fn unlocked_for(budget: i64, filled: i64, good_weeks: i64) -> i64 {
-    let quarters = good_weeks.clamp(0, QUARTERS);
-    let by_weeks = i64::try_from(i128::from(budget.max(0)) * i128::from(quarters) / i128::from(QUARTERS)).unwrap_or(i64::MAX);
+/// One, three or five twentieths per completed week, capped by actual fills.
+pub fn unlocked_for(budget: i64, filled: i64, units: i64) -> i64 {
+    let units = units.clamp(0, 20);
+    let by_weeks = i64::try_from(i128::from(budget.max(0)) * i128::from(units) / 20).unwrap_or(i64::MAX);
     filled.max(0).min(by_weeks)
 }
 
@@ -296,9 +315,10 @@ struct Walked {
 pub fn jar(input: &PlanInput, b: &Budget, period: &Period) -> TreatJarOut {
     let t = &input.treat;
     let today = input.today;
-    let on = t.since.is_some_and(|s| s <= period.start);
+    let started = t.since.is_some_and(|s| s <= period.start);
+    let on = started && t.setting_paise > 0;
     let mut keys: Vec<Date> = t.fills.iter().chain(&t.sweeps).map(|e| e.period_key).chain(t.months.iter().map(|m| m.period_key)).collect();
-    if on {
+    if started {
         keys.push(period.start);
     }
     keys.retain(|k| *k <= period.start);
@@ -307,8 +327,9 @@ pub fn jar(input: &PlanInput, b: &Budget, period: &Period) -> TreatJarOut {
     let walked: Vec<Walked> = keys.iter().enumerate().map(|(i, k)| Walked { start: *k, end: keys.get(i + 1).map(|n| *n - Duration::days(1)) }).collect();
     let wsd = input.week.week_start_day;
     let holds = |w: &Walked, day: Date| day >= w.start && w.end.is_none_or(|e| day <= e);
-    let decided: Vec<(Date, bool)> = t.decided.iter().copied().filter(|(s, _)| *s + Duration::days(6) < today).collect();
-    let good_in = |w: &Walked| decided.iter().filter(|(s, good)| *good && holds(w, *s + Duration::days(6))).count() as i64;
+    let decided: Vec<(Date, i64)> = t.decided.iter().copied().filter(|(s, _)| *s + Duration::days(6) < today).collect();
+    let mut earned_units = 0;
+    let mut filled_now = 0;
     let budget_of = |w: &Walked| if w.start == period.start { budget_for(input, period.start) } else { t.months.iter().find(|m| m.period_key == w.start).map_or_else(|| budget_for(input, w.start), |m| m.budget.max(0)) };
 
     let mut draws_left = sum(t.draws.iter().map(|d| d.1.max(0)));
@@ -319,11 +340,14 @@ pub fn jar(input: &PlanInput, b: &Budget, period: &Period) -> TreatJarOut {
         let budget = budget_of(w);
         let filled = sum(t.fills.iter().filter(|f| f.period_key == w.start).map(|f| f.amount.max(0)));
         let swept = sum(t.sweeps.iter().filter(|s| s.period_key == w.start).map(|s| s.amount.max(0)));
-        let good = good_in(w);
+        let weeks = decided.iter().filter(|(s, _)| holds(w, *s + Duration::days(6)));
+        let units = weeks.clone().map(|(_, units)| *units).sum::<i64>().min(20);
         if w.start == period.start {
-            good_now = good;
+            good_now = weeks.filter(|(_, units)| *units == 5).count() as i64;
+            earned_units = units;
+            filled_now = filled;
         }
-        let unlocked = unlocked_for(budget, filled, good);
+        let unlocked = unlocked_for(budget, filled, units);
         let spent = sum(treat_spends(input).filter(|x| holds(w, x.on)).map(|x| x.amount.max(0)));
         // S4-13: a spend made while unlocked stays spent; a relock takes the difference out of the
         // sweep, never below 0.
@@ -356,7 +380,11 @@ pub fn jar(input: &PlanInput, b: &Budget, period: &Period) -> TreatJarOut {
     let sweeps = sum(t.sweeps.iter().map(|s| s.amount.max(0)));
     let treats = sum(treat_spends(input).map(|x| x.amount.max(0)));
     let drawn = sum(t.draws.iter().map(|d| d.1.max(0)));
-    let balance = fills.saturating_sub(sweeps).saturating_sub(treats).saturating_sub(drawn);
+    let net = fills.saturating_sub(sweeps).saturating_sub(treats).saturating_sub(drawn);
+    // A corrected transfer can disappear. Carry the reconciliation separately,
+    // never as negative locked money or a fabricated deposit.
+    let shortfall = net.saturating_neg().max(0);
+    let balance = net.max(0);
     let unlocked = available.clamp(0, balance.max(0));
     // Never more swept than is locked (a relock after an unlocked spend in a later period takes
     // the difference out of the sweep, S4-13): the jar never goes below 0.
@@ -367,9 +395,13 @@ pub fn jar(input: &PlanInput, b: &Budget, period: &Period) -> TreatJarOut {
     }
     dues.retain(|d| d.1 > 0);
     let budget_now = budget_for(input, period.start);
-    let how = How::new(Term::new("Put in", fills)).minus("Swept to goals", sweeps).minus("Treats", treats).minus("Taken by withdrawals", drawn).equals("In the jar");
+    let mut how = How::new(Term::new("Put in", fills)).minus("Swept to goals", sweeps).minus("Treats", treats).minus("Taken by withdrawals", drawn);
+    if shortfall > 0 {
+        how = how.plus("Shortfall to recover", shortfall);
+    }
+    let how = how.equals("In the jar");
     TreatJarOut {
-        on,
+        on, shortfall, earned_units, filled_now,
         budget_paise: budget_now,
         line_paise: b.treat_paise,
         balance_paise: balance,
@@ -440,6 +472,19 @@ fn proposal(input: &PlanInput, period: &Period, budget: i64) -> Option<TreatProp
 /// pay period.
 pub fn treat_back(input: &PlanInput, period_start: Date) -> i64 {
     sum(treat_spends(input).filter(|t| t.to_spending && t.moved_on.is_some_and(|d| d >= period_start && d <= input.today)).map(|t| t.amount.max(0)))
+}
+
+/// What the jar has given out (treats, sweeps, draws) beyond what earlier periods put in: this
+/// period's savings owe it that much before any goal, whatever changed since. Worked out from what
+/// was given out alone, never from this period's own fills, which are worked out from it: a move
+/// undone and recorded again, or savings that dip and come back, end where they were. It puts
+/// nothing in the jar: a fill is never more than was moved (`move_share::fill`).
+pub fn committed(input: &PlanInput, start: Date) -> i64 {
+    let t = &input.treat;
+    let past = sum(t.fills.iter().filter(|f| f.period_key < start).map(|f| f.amount));
+    let used = sum(treat_spends(input).map(|x| x.amount)
+        .chain(t.sweeps.iter().map(|x| x.amount)).chain(t.draws.iter().map(|x| x.1)));
+    used.saturating_sub(past).max(0)
 }
 
 /// The name of the treat a take back paid for.
