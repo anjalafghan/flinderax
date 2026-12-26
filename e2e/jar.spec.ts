@@ -120,3 +120,32 @@ test("the big moments: the envelope opens, the gallery walks, the year plays", a
   await expect(page.locator("#letter").getByRole("heading", { name: "Cat café" })).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test("an open kept date stays on a phone's screen, however tall and whichever way it leans", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await register(page, uniqueName("lean"));
+  await startJar(page);
+  const today = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+  const made = await page.request.post("/api/dates/history/custom", {
+    headers: { "X-Joy": "1" }, data: { title: "A long evening", on: today, place: "", note: "", setting: "" },
+  });
+  expect(made.ok(), await made.text()).toBe(true);
+  const id = ((await made.json()) as { to: string }).to.split("#k").pop();
+  const happened = await page.request.post(`/api/dates/history/${id}/happened`, { headers: { "X-Joy": "1" }, data: { happened: "1" } });
+  expect(happened.ok(), await happened.text()).toBe(true);
+  await page.goto(`/joy/kept#k${id}`);
+  const card = page.locator(`#k${id}`);
+  await expect(card).toBeVisible();
+  // The lean comes from the date's id, so try both ends of it, on a card as tall as many photos make it.
+  for (const r of ["0", "6"]) {
+    const edges = await card.evaluate(async (el, r) => {
+      el.style.setProperty("--r", r);
+      el.style.minHeight = "4000px";
+      await Promise.all(el.getAnimations().map((a) => a.finished.catch(() => null)));
+      const b = el.getBoundingClientRect();
+      return { left: b.left, right: b.right };
+    }, r);
+    expect(edges.left).toBeGreaterThanOrEqual(0);
+    expect(edges.right).toBeLessThanOrEqual(375);
+  }
+});

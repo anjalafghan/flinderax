@@ -565,6 +565,12 @@ pub async fn custom_list(State(s): State<AppState>, j: Joy) -> Result<Json<Vec<C
 /// What may be added to a hand-marked day's slip. Every field is optional.
 #[derive(Debug, Default, Deserialize)]
 pub struct DressBody {
+    /// A new name, only with `replace`.
+    #[serde(default)]
+    pub title: String,
+    /// Write over what is there, instead of filling blanks only. A field left out stays as it is.
+    #[serde(default)]
+    pub replace: bool,
     #[serde(default)]
     pub notes: String,
     #[serde(default)]
@@ -606,6 +612,8 @@ pub struct Dressed {
     pub ok: bool,
     /// Fields that were blank and are now filled.
     pub filled: Vec<&'static str>,
+    /// Fields that said something else before (only with `replace`, or the first time for energy and duration).
+    pub changed: Vec<&'static str>,
     /// Fields sent that already had a value, so were left alone.
     pub kept: Vec<&'static str>,
     pub in_jar: bool,
@@ -613,63 +621,75 @@ pub struct Dressed {
     pub also: Vec<String>,
 }
 
-/// Fill blanks only: `dst` takes `src` when `dst` is empty and `src` is not.
-fn fill(name: &'static str, dst: &mut String, src: &str, filled: &mut Vec<&'static str>, kept: &mut Vec<&'static str>) {
-    let src = src.trim();
-    if src.is_empty() {
-        return;
-    }
-    if dst.trim().is_empty() {
+/// What a dress or a merge did to each field.
+#[derive(Default)]
+struct Fills {
+    filled: Vec<&'static str>,
+    changed: Vec<&'static str>,
+    kept: Vec<&'static str>,
+}
+
+impl Fills {
+    /// `dst` takes `src` when `src` says something and `dst` is empty, or `replace` is on.
+    fn put(&mut self, name: &'static str, dst: &mut String, src: &str, replace: bool) {
+        let src = src.trim();
+        if src.is_empty() || dst.trim() == src {
+            return;
+        }
+        let list = if dst.trim().is_empty() {
+            &mut self.filled
+        } else if replace {
+            &mut self.changed
+        } else {
+            return self.kept.push(name);
+        };
+        list.push(name);
         *dst = src.to_string();
-        filled.push(name);
-    } else if dst.trim() != src {
-        kept.push(name);
     }
 }
 
+/// The slip of a hand-marked day as it is stored, ready to change. Any other slip is refused.
+async fn custom_input(s: &AppState, j: &Joy, id: i64) -> Result<ActivityInput, AppError> {
+    let a = mine(&s.db, j, id).await?;
+    if !db::is_custom(&s.db, &j.couple, id).await? {
+        return Err(crate::jar::common::unprocessable("That slip wasn't a day marked by hand; edit it from Slips instead."));
+    }
+    let mut i = stored_input(&j.ctx, &a);
+    i.pairs = db::partners(&s.db, &j.couple, id).await?.iter().map(|p| p.id).collect();
+    Ok(i)
+}
+
+/// `input_from` with the stored words, not the personalised ones, so they go back in as they were.
+fn stored_input(ctx: &Ctx, a: &Activity) -> ActivityInput {
+    ActivityInput { title: a.title.clone(), notes: a.notes.clone(), ..input_from(ctx, a) }
+}
+
 /// `POST /slips/{id}/dress`: give a hand-marked day's one-off slip the details a jar slip has, so
-/// it reads as well as one. Only blanks are filled; the title is never changed (its keepsake is
-/// found by title). Energy and duration were placeholders on a hand-marked day, so they may be set
-/// until the slip has notes. `in_jar` also makes it an ordinary slip in the jar.
+/// it reads as well as one. Only blanks are filled, unless `replace` says to write over what is there
+/// (a new title needs it). Energy and duration were placeholders on a hand-marked day, so they may be
+/// set until the slip has notes. `in_jar` also makes it an ordinary slip in the jar.
 pub async fn dress(
     State(s): State<AppState>,
     j: Joy,
     Path(id): Path<i64>,
     Json(b): Json<DressBody>,
 ) -> Result<Response, AppError> {
-    let a = mine(&s.db, &j, id).await?;
-    if !db::is_custom(&s.db, &j.couple, id).await? {
-        return Err(crate::jar::common::unprocessable("That slip wasn't a day marked by hand; edit it from Slips instead."));
+    let mut i = custom_input(&s, &j, id).await?;
+    if !b.title.trim().is_empty() && !b.replace {
+        return Err(crate::jar::common::unprocessable("A new title needs replace: true."));
     }
-    let mut i = input_from(&j.ctx, &a);
-    // The stored text, not the personalised one, goes back in.
-    i.title = a.title.clone();
-    i.notes = a.notes.clone();
-    i.pairs = db::partners(&s.db, &j.couple, id).await?.iter().map(|p| p.id).collect();
-    let first = a.notes.trim().is_empty();
-    let (mut filled, mut kept) = (Vec::new(), Vec::new());
-    fill("notes", &mut i.notes, &b.notes, &mut filled, &mut kept);
-    fill("venue", &mut i.venue, &b.venue, &mut filled, &mut kept);
-    fill("area", &mut i.area, &b.area, &mut filled, &mut kept);
-    fill("location", &mut i.location, &b.location, &mut filled, &mut kept);
-    fill("tags", &mut i.tags, &b.tags, &mut filled, &mut kept);
-    fill("best_time", &mut i.best_time, &b.best_time, &mut filled, &mut kept);
-    fill("minutes", &mut i.minutes, &b.minutes, &mut filled, &mut kept);
-    fill("hours", &mut i.hours, &b.hours, &mut filled, &mut kept);
-    fill("cover", &mut i.cover, &b.cover, &mut filled, &mut kept);
-    fill("bring", &mut i.bring, &b.bring, &mut filled, &mut kept);
-    fill("station", &mut i.station, &b.station, &mut filled, &mut kept);
-    fill("station_walk_min", &mut i.station_walk_min, &b.station_walk_min, &mut filled, &mut kept);
-    fill("url", &mut i.url, &b.url, &mut filled, &mut kept);
-    for (name, dst, src) in [("energy", &mut i.energy, b.energy.trim()), ("duration", &mut i.duration, b.duration.trim())] {
-        if src.is_empty() || *dst == src {
-            continue;
-        }
-        if first {
-            *dst = src.to_string();
-            filled.push(name);
-        } else {
-            kept.push(name);
+    let first = i.notes.trim().is_empty();
+    let mut f = Fills::default();
+    f.put("title", &mut i.title, &b.title, b.replace);
+    let renamed = !f.changed.is_empty();
+    fill_details(&mut f, &mut i, &b);
+    for (name, dst, src) in [("energy", &mut i.energy, &b.energy), ("duration", &mut i.duration, &b.duration)] {
+        let before = f.changed.len();
+        f.put(name, dst, src, first || b.replace);
+        // The first time it only takes the place of a placeholder, so it counts as filled.
+        if first && f.changed.len() > before {
+            f.changed.pop();
+            f.filled.push(name);
         }
     }
     let latlng = parse_latlng(&i.location);
@@ -677,15 +697,81 @@ pub async fn dress(
     if !error.is_empty() {
         return Err(AppError(StatusCode::UNPROCESSABLE_ENTITY, error.into()));
     }
-    if b.in_jar && db::duplicate_of(&s.db, &j.couple, Some(j.who), &i.title, Some(id)).await?.is_some() {
-        return Err(crate::jar::common::unprocessable("A slip with this name is already in the jar; leave in_jar off."));
+    if (b.in_jar || renamed) && db::duplicate_of(&s.db, &j.couple, Some(j.who), &i.title, Some(id)).await?.is_some() {
+        return Err(crate::jar::common::unprocessable("A slip with this name is already in the jar: use another name, or merge that slip into this day."));
     }
     db::save(&s.db, &j.couple, Some(id), &i, latlng).await?;
     if b.in_jar {
         db::custom_to_jar(&s.db, &j.couple, id).await?;
     }
-    let also = crate::jar::enrich::run_one(&s.db, &j.couple, Some(j.who), id).await?.iter().map(|f| f.describe()).collect();
-    Ok(Json(Dressed { ok: true, filled, kept, in_jar: b.in_jar, also }).into_response())
+    dressed(&s, &j, id, f, b.in_jar).await
+}
+
+/// Every detail but the title, energy and duration, which have rules of their own.
+fn fill_details(f: &mut Fills, i: &mut ActivityInput, b: &DressBody) {
+    for (name, dst, src) in [
+        ("notes", &mut i.notes, &b.notes),
+        ("venue", &mut i.venue, &b.venue),
+        ("area", &mut i.area, &b.area),
+        ("location", &mut i.location, &b.location),
+        ("tags", &mut i.tags, &b.tags),
+        ("best_time", &mut i.best_time, &b.best_time),
+        ("minutes", &mut i.minutes, &b.minutes),
+        ("hours", &mut i.hours, &b.hours),
+        ("cover", &mut i.cover, &b.cover),
+        ("bring", &mut i.bring, &b.bring),
+        ("station", &mut i.station, &b.station),
+        ("station_walk_min", &mut i.station_walk_min, &b.station_walk_min),
+        ("url", &mut i.url, &b.url),
+    ] {
+        f.put(name, dst, src, b.replace);
+    }
+}
+
+async fn dressed(s: &AppState, j: &Joy, id: i64, f: Fills, in_jar: bool) -> Result<Response, AppError> {
+    let also = crate::jar::enrich::run_one(&s.db, &j.couple, Some(j.who), id).await?.iter().map(|x| x.describe()).collect();
+    Ok(Json(Dressed { ok: true, filled: f.filled, changed: f.changed, kept: f.kept, in_jar, also }).into_response())
+}
+
+#[derive(Debug, Deserialize)]
+pub struct MergeBody {
+    /// The jar slip that this day turned out to be.
+    pub from: i64,
+}
+
+/// `POST /slips/{id}/merge`: a day marked by hand turned out to be a slip already in the jar. The day
+/// keeps everything it says and takes the slip's details for its blanks; the slip is archived (never
+/// deleted), so it is not drawn again. Asking twice changes nothing more.
+pub async fn merge(State(s): State<AppState>, j: Joy, Path(id): Path<i64>, Json(b): Json<MergeBody>) -> Result<Response, AppError> {
+    let mut i = custom_input(&s, &j, id).await?;
+    // 404 for one sealed from us, like every other door to a slip.
+    let from = mine(&s.db, &j, b.from).await?;
+    if b.from == id || db::is_custom(&s.db, &j.couple, b.from).await? {
+        return Err(crate::jar::common::unprocessable("Pick a slip from the jar to merge into this day."));
+    }
+    let o = stored_input(&j.ctx, &from);
+    let details = DressBody {
+        notes: o.notes,
+        venue: o.venue,
+        area: o.area,
+        location: o.location,
+        tags: o.tags,
+        best_time: o.best_time,
+        minutes: o.minutes,
+        hours: o.hours,
+        cover: o.cover,
+        bring: o.bring,
+        station: o.station,
+        station_walk_min: o.station_walk_min,
+        url: o.url,
+        ..Default::default()
+    };
+    let mut f = Fills::default();
+    fill_details(&mut f, &mut i, &details);
+    let latlng = parse_latlng(&i.location);
+    db::save(&s.db, &j.couple, Some(id), &i, latlng).await?;
+    db::set_archived(&s.db, &j.couple, b.from, true).await?;
+    dressed(&s, &j, id, f, false).await
 }
 
 /// `POST /slips/{id}/archive`
@@ -941,6 +1027,72 @@ mod tests {
         // A jar slip is edited from Slips, not here.
         let refused = dress_as(&db, "ua", slip, DressBody { notes: "x".into(), ..Default::default() }).await.unwrap_err();
         assert_eq!(refused, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    #[tokio::test]
+    async fn a_hand_marked_day_can_be_edited_over_what_it_says() {
+        let (db, _) = couple_db().await;
+        let id = db::keep_custom(&db, "C", Some(0), "A date on 1 Nov", "Bandra", "local", "2026-11-01", None, 330).await.unwrap();
+        let act: i64 = sqlx::query_scalar("SELECT activity_id FROM joy_history WHERE id = ?").bind(id).fetch_one(&db).await.unwrap();
+        dress_as(&db, "ua", act, DressBody { notes: "First words".into(), energy: "low".into(), ..Default::default() }).await.unwrap();
+
+        // A new title without `replace` is refused, never dropped in silence.
+        let e = dress_as(&db, "ua", act, DressBody { title: "Lights by the sea".into(), ..Default::default() }).await.unwrap_err();
+        assert_eq!(e, StatusCode::UNPROCESSABLE_ENTITY);
+
+        let b = DressBody { replace: true, title: "Lights by the sea".into(), notes: "Better words".into(), energy: "high".into(), area: "West".into(), ..Default::default() };
+        let d = dress_as(&db, "ua", act, b).await.unwrap();
+        assert_eq!(names(&d, "changed"), vec!["title", "notes", "energy"]);
+        assert_eq!(names(&d, "filled"), vec!["area"]);
+        assert!(names(&d, "kept").is_empty());
+        let a = db::get(&db, "C", act).await.unwrap().unwrap();
+        assert_eq!((a.title.as_str(), a.notes.as_str(), a.energy.as_str(), a.area.as_str()), ("Lights by the sea", "Better words", "high", "West"));
+        assert_eq!(a.venue, "Bandra", "what was not sent stays");
+
+        // A name the jar already has is refused, and nothing else of that edit is saved.
+        let b = DressBody { replace: true, title: "sunset  WALK".into(), notes: "Lost?".into(), ..Default::default() };
+        assert_eq!(dress_as(&db, "ua", act, b).await.unwrap_err(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(db::get(&db, "C", act).await.unwrap().unwrap().notes, "Better words");
+    }
+
+    async fn merge_as(db: &SqlitePool, user: &str, id: i64, from: i64) -> Result<serde_json::Value, StatusCode> {
+        match merge(State(state(db.clone())), as_joy(db, user).await, Path(id), Json(MergeBody { from })).await {
+            Ok(r) => Ok(serde_json::from_slice(&axum::body::to_bytes(r.into_body(), usize::MAX).await.unwrap()).unwrap()),
+            Err(e) => Err(e.0),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_jar_slip_merges_into_the_day_it_turned_out_to_be() {
+        let (db, slip) = couple_db().await;
+        sqlx::query("UPDATE joy_activities SET notes = 'Go at dusk.', venue = 'The sea face', station = 'Bandra', bring = 'A shawl' WHERE id = ?").bind(slip).execute(&db).await.unwrap();
+        let id = db::keep_custom(&db, "C", Some(0), "Our walk", "Bandra", "local", "2026-11-01", None, 330).await.unwrap();
+        let act: i64 = sqlx::query_scalar("SELECT activity_id FROM joy_history WHERE id = ?").bind(id).fetch_one(&db).await.unwrap();
+        dress_as(&db, "ua", act, DressBody { notes: "What we did".into(), ..Default::default() }).await.unwrap();
+
+        let d = merge_as(&db, "ua", act, slip).await.unwrap();
+        let filled = names(&d, "filled");
+        assert!(["station", "bring"].iter().all(|f| filled.iter().any(|x| x == f)), "{filled:?}");
+        let a = db::get(&db, "C", act).await.unwrap().unwrap();
+        assert_eq!((a.title.as_str(), a.notes.as_str(), a.venue.as_str()), ("Our walk", "What we did", "Bandra"), "the day keeps its own words");
+        assert_eq!((a.station.as_str(), a.bring.as_str()), ("Bandra", "A shawl"));
+        assert!(!db::list(&db, "C", false).await.unwrap().iter().any(|x| x.id == slip), "the slip is not drawn again");
+        assert!(db::list(&db, "C", true).await.unwrap().iter().any(|x| x.id == slip), "archived, so it can come back");
+        // Asking again changes nothing.
+        assert!(names(&merge_as(&db, "ua", act, slip).await.unwrap(), "filled").is_empty());
+
+        assert_eq!(merge_as(&db, "ua", act, act).await.unwrap_err(), StatusCode::UNPROCESSABLE_ENTITY, "not into itself");
+        assert_eq!(merge_as(&db, "ua", slip, act).await.unwrap_err(), StatusCode::UNPROCESSABLE_ENTITY, "only into a hand-marked day");
+    }
+
+    #[tokio::test]
+    async fn a_sealed_slip_cannot_be_merged_by_the_partner_it_is_for() {
+        let (db, slip) = couple_db().await;
+        let id = db::keep_custom(&db, "C", Some(1), "Our walk", "", "local", "2026-11-01", None, 330).await.unwrap();
+        let act: i64 = sqlx::query_scalar("SELECT activity_id FROM joy_history WHERE id = ?").bind(id).fetch_one(&db).await.unwrap();
+        db::accept(&db, "C", slip, Some(0), true).await.unwrap();
+        assert_eq!(merge_as(&db, "ub", act, slip).await.unwrap_err(), StatusCode::NOT_FOUND);
+        assert!(!db::list(&db, "C", true).await.unwrap().iter().any(|x| x.id == slip), "and it is left where it was");
     }
 
     #[tokio::test]

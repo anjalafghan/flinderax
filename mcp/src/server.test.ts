@@ -57,7 +57,7 @@ const DATES_READS = [
   "pending_did_it_happen",
   "preview_draw",
 ];
-const DATES_WRITES = ["dates_create_custom", "dates_dress_custom", "dates_link_transactions"];
+const DATES_WRITES = ["dates_create_custom", "dates_dress_custom", "dates_edit_custom", "dates_link_transactions", "dates_merge_slip"];
 const MONEY_WRITES = [
   "money_add_transaction",
   "money_card_days",

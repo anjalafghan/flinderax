@@ -42,6 +42,7 @@ fn dates(state: AppState) -> Router {
         // Days marked by hand, and filling their slips in.
         .route("/custom", get(wishlist::custom_list))
         .route("/slips/{id}/dress", post(wishlist::dress))
+        .route("/slips/{id}/merge", post(wishlist::merge))
         // History (Kept), budget, Plan B and jobs.
         .merge(jar::api::history::router())
         // Regulars, nights, month and year pages.

@@ -119,7 +119,9 @@
   color: var(--ink-soft);
 }
 .joy .k-photo-tip a {
-  display: inline-block;
+  display: block;
+  width: fit-content;
+  margin-inline: auto;
   min-height: 44px;
   line-height: 44px;
 }

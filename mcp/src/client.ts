@@ -1,7 +1,7 @@
 // A client for joy's API (next). It reads with GET, and writes only to WRITE_PATHS and WRITE_PATTERNS:
 // a transaction's category, a reserve credit's purpose, an account's balance, the bank-text parser,
-// clearing an inbox item, linking Dates payments to a date, filling in a hand-marked day's slip, a
-// fixed payment (added or changed, never deleted), a card's statement and due days, a transaction
+// clearing an inbox item, linking Dates payments to a date, filling in or editing a hand-marked day's slip,
+// merging a jar slip into one, a fixed payment (added or changed, never deleted), a card's statement and due days, a transaction
 // typed in or fixed, and a payee's untagged rows tagged. No other path can be written, whatever a
 // tool asks for. It never deletes a transaction.
 // Auth is the caller's own scoped API token (JOY_TOKEN, or the remote caller's Bearer): the server
@@ -132,9 +132,9 @@ export const WRITE_PATHS = [
   "/api/card/get_card",
   "/api/card/breakdown",
 ];
-/** Writes whose path carries an id: filling in a hand-marked day's slip (the server only fills blanks,
- * and only on a day marked by hand). */
-export const WRITE_PATTERNS = [/^\/api\/dates\/slips\/\d+\/dress$/];
+/** Writes whose path carries an id: filling in or editing a hand-marked day's slip, and merging a jar slip
+ * into one (the server allows both only on a day marked by hand, and archives the jar slip, never deletes it). */
+export const WRITE_PATTERNS = [/^\/api\/dates\/slips\/\d+\/(dress|merge)$/];
 
 export const writable = (path: string) =>
   WRITE_PATHS.includes(path) || WRITE_PATTERNS.some((re) => re.test(path));

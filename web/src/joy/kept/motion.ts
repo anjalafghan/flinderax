@@ -77,9 +77,9 @@ export function useDealIn(
           [
             {
               opacity: 0,
-              transform: `translateY(${y}px) rotate(calc(var(--rot) + ${deg}deg)) scale(.96)`,
+              transform: `translateY(${y}px) rotate(calc(var(--lean) + ${deg}deg)) scale(.96)`,
             },
-            { opacity: 1, transform: "rotate(var(--rot))" },
+            { opacity: 1, transform: "rotate(var(--lean))" },
           ],
           {
             duration: 520,

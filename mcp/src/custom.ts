@@ -1,7 +1,9 @@
 // Days marked by hand ("the day we met", a night that wasn't a slip): list them, and fill in their
-// slips so they read like any slip from the jar. The server fills blanks only and never renames a
-// slip, because its drawn keepsake is found by title.
+// slips so they read like any slip from the jar. Filling in (dates_dress_custom) touches blanks only;
+// changing what is there, the title included, is its own tool (dates_edit_custom), as is merging the jar
+// slip a day turned out to be (dates_merge_slip).
 import { z } from "zod";
+import { JoyError } from "./client.ts";
 import { shortHash } from "./inbox.ts";
 import { DATES, prompt, tool, type Ctx } from "./register.ts";
 
@@ -30,9 +32,15 @@ type DressArgs = { slip_id: number } & {
   [K in keyof typeof DRESS_FIELDS]?: z.infer<(typeof DRESS_FIELDS)[K]>;
 };
 
+const { in_jar: _, ...DETAILS } = DRESS_FIELDS;
+export const EDIT_FIELDS = { title: z.string().min(1).max(120).optional(), ...DETAILS };
+type EditArgs = { slip_id: number } & {
+  [K in keyof typeof EDIT_FIELDS]?: z.infer<(typeof EDIT_FIELDS)[K]>;
+};
+
 export const DRESS_PROMPT = [
   "Go through the days we marked by hand in joy (dates that never were slips) and make each one as good as a slip from the jar.",
-  "1. Call dates_custom. Work on the ones with dressed: false, oldest first. The title is fixed: never suggest renaming it.",
+  "1. Call dates_custom. Work on the ones with dressed: false, oldest first. Leave the title alone: never suggest renaming it (dates_edit_custom can, only when I ask).",
   "2. For each, work out what it was from the title, the place and the day (look the place up if it is a real venue: what it is known for, the area, nearest station, hours, a link). Ask me what you can't know (what we did, how it felt) rather than inventing it.",
   "3. Show me, per day, the details you would add: notes (two or three warm, specific sentences in our voice, the way our other slips read: call dates_slips for examples), area, location, tags, energy, duration, best time, how long, indoor/outdoor, what to bring, station, link. And whether it should go in the jar to be drawn again: yes for a place or activity we'd repeat, no for a one-time milestone like the day we met.",
   "4. Only after my yes, call dates_dress_custom once per day. It fills blanks only; report what it filled and what it left alone.",
@@ -60,7 +68,7 @@ export function registerCustomDates(ctx: Ctx) {
       write: true,
       fallback: "Could not fill in that slip.",
       description:
-        'Fill in the slip of one hand-marked day (slip_id from dates_custom) so it reads like a jar slip: notes, place, map location ("19.06, 72.83"), tags, energy, duration, best time, minutes, hours ("tue-sun 12:00-23:30"), indoor/outdoor, what to bring, nearest station and walk, a link. Only blank fields are filled (energy and duration may be set the first time, while the slip has no notes); the title never changes. in_jar: true also puts it in the jar to be drawn again (not for one-time milestones). Answers which fields were filled and which were left alone. Ask the person first.',
+        'Fill in the slip of one hand-marked day (slip_id from dates_custom) so it reads like a jar slip: notes, place, map location ("19.06, 72.83"), tags, energy, duration, best time, minutes, hours ("tue-sun 12:00-23:30"), indoor/outdoor, what to bring, nearest station and walk, a link. Only blank fields are filled (energy and duration may be set the first time, while the slip has no notes). in_jar: true also puts it in the jar to be drawn again (not for one-time milestones). Answers which fields were filled and which were left alone. To change what is already there or the title, use dates_edit_custom. Ask the person first.',
       input: { slip_id: z.number().int().positive(), ...DRESS_FIELDS },
     },
     async ({ slip_id, ...fields }: DressArgs) => {
@@ -68,6 +76,41 @@ export function registerCustomDates(ctx: Ctx) {
       const key = `mcp-dress:${slip_id}:${await shortHash(JSON.stringify(body))}`;
       return ctx.client.post(`/api/dates/slips/${slip_id}/dress`, body, key);
     },
+  );
+
+  tool(
+    ctx,
+    "dates_edit_custom",
+    {
+      scopes: ["dates:write"],
+      write: true,
+      fallback: "Could not change that slip.",
+      description:
+        "Change what one hand-marked day says (slip_id from dates_custom): its title, notes, place or any detail dates_dress_custom fills in. What you send is written over what is there; what you leave out stays. A title a jar slip already has is refused. Answers which fields changed. Ask the person first.",
+      input: { slip_id: z.number().int().positive(), ...EDIT_FIELDS },
+    },
+    async ({ slip_id, ...fields }: EditArgs) => {
+      const sent = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined && v !== ""));
+      if (!Object.keys(sent).length) throw new JoyError("Say what to change.");
+      const body = { ...sent, replace: true };
+      // Each edit is its own: changing a title back again must not be answered with the first answer.
+      return ctx.client.post(`/api/dates/slips/${slip_id}/dress`, body, `mcp-edit:${crypto.randomUUID()}`);
+    },
+  );
+
+  tool(
+    ctx,
+    "dates_merge_slip",
+    {
+      scopes: ["dates:write"],
+      write: true,
+      fallback: "Could not merge that slip.",
+      description:
+        "A hand-marked day turned out to be a slip already in the jar: merge that slip (from_slip_id, from dates_slips) into the day (slip_id, from dates_custom). The day keeps everything it says and takes the slip's details for its blanks; the slip is archived, not deleted, so it is not drawn again. Answers what was filled. Ask the person first.",
+      input: { slip_id: z.number().int().positive(), from_slip_id: z.number().int().positive() },
+    },
+    ({ slip_id, from_slip_id }: { slip_id: number; from_slip_id: number }) =>
+      ctx.client.post(`/api/dates/slips/${slip_id}/merge`, { from: from_slip_id }, `mcp-merge:${crypto.randomUUID()}`),
   );
 
   prompt(

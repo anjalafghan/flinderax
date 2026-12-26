@@ -11,13 +11,14 @@ Learnt on the first four pieces (23 Dec 2026, Blender 5.3.1, M2 Pro). The reposi
 6. Changed only the moment? `ONLY=m bash full.sh <name>`; only the turn? `ONLY=t`. Don't render the rest again.
 7. `pack.py`, `put.sh --local`, look in the app on a phone-sized page, then live.
 
-Don't: edit `full.sh` while it runs (bash reads it as it goes and it dies at the end); render while a release or the tests run (it starved a test into a 161 s timeout); look for Blender with a glob that may match nothing (zsh stops the whole command: it is at `/Applications/Blender.app`).
+Don't: edit `full.sh` while it runs (bash reads it as it goes and it dies at the end); render while a release or the tests run (it starved a test into a 161 s timeout); name a thing `k.shot`, `k.light` or anything else `kit.py` already has (it replaces the function); trust a sheet after a quiet failure (the old picture is still there: check its time); look for Blender with a glob that may match nothing (zsh stops the whole command: it is at `/Applications/Blender.app`).
 
 ## Composition
 - Everything stands on a **round base** of radius about 1.7 at z = 0, centred: it turns without wobbling and the page can draw its shadow. Change the base's material to give each piece its own character (dark wood, marble with a brass edge, a grass island).
 - Camera 24 to 31 degrees up, `width` 3.75 to 4.2. Taller pieces need the wider one; `pack.py` refuses a piece that touches the picture's edge, moving parts included (a thing dropping in from above must start inside the frame).
 - Hero in the middle or slightly back, small things in front at y of about -0.8 to -1.2, tall thin things (poles, trunks) never in front of the hero or of words.
 - Check the back: walls need something, and a card needs two sides.
+- Something behind the hero (a sea, a view) is hidden by anything with a back at this camera height: use a bench without one, and turn the piece with `front=14` in `META`.
 - A figure should face the front (-y), turned 15 to 25 degrees at most.
 
 ## Light
@@ -25,6 +26,7 @@ Don't: edit `full.sh` while it runs (bash reads it as it goes and it dies at the
 - A moment made of light needs a **dim start**: key 120 at rest. A lamp of 200 W looked like nothing; 1,500 W with a faint warm cone (`beam` in the lamp piece) looked switched on.
 - For dusk, bring the key down by about two thirds while the small lights come up. Neon: emission 3 to 5. At 9 or more it burns out to flat red.
 - AgX "Medium High Contrast" keeps food and wood rich.
+- Coloured bulbs: emission 1 to 1.7, and darken the bulb's own paint as it comes on. Otherwise a lamp beside it lights the paint and red turns pastel pink. Never 5.
 
 ## Materials (Principled, through `k.mat`)
 - **Two colours mixed by noise, plus a little bump, on everything.** One flat colour is what makes a thing look like plastic.
@@ -33,6 +35,8 @@ Don't: edit `full.sh` while it runs (bash reads it as it goes and it dies at the
 - Cream and yoghurt: near-white (`#fffaf0`), subsurface 0.15. At 0.5 it goes grey-blue.
 - Wood: noise stretched 9 to 1. Steel: metallic 1, roughness 0.2, tiny bump. Glass and gloss black: roughness 0.05 to 0.12, coat 1.
 - Jade or jelly: subsurface 0.35, coat 1.
+- A clear plastic cup: shell alpha 0.05, rim alpha 0.6, and a solid drink inside (colour by height on a ramp, emission 0.1 to 0.15). A shell at 0.14 or more turns the drink milky. A drink that changes colour: move the ramp's colours in `pose`.
+- Dark food on a dark tray disappears: make the food a shade lighter than life.
 
 ## Shapes
 - `lathe` does most things: plates, bowls, bases, lamps, pots, cakes, tyres. Its `wobble` makes them hand-made.
@@ -47,6 +51,7 @@ Don't: edit `full.sh` while it runs (bash reads it as it goes and it dies at the
 - 20 frames for something simple, 28 to 30 when things travel. Ease with `smooth`. Overlap the steps: light, then steam; landing, squash, then sprinkles.
 - A tiny flaw sells it: a tube light that stutters, clay slightly off centre, a donut that squashes.
 - At rest it must already be a finished object.
+- Pouring: lift, tip past 110 degrees, a thin straight stream for a fifth of the moment, shrink what is left in the glass, then set it back down empty.
 
 ## Pictures and size
 - **Never render the shadow into the frames.** It made square edges, blotches and bigger files. The page draws it.

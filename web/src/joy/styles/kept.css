@@ -3,11 +3,11 @@
 @keyframes k-settle {
   from {
     opacity: 0;
-    transform: translateY(-14px) rotate(calc(var(--rot) + 2.4deg)) scale(1.015);
+    transform: translateY(-14px) rotate(calc(var(--lean) + 2.4deg)) scale(1.015);
   }
   to {
     opacity: 1;
-    transform: rotate(var(--rot));
+    transform: rotate(var(--lean));
   }
 }
 @keyframes k-fade {
@@ -300,6 +300,9 @@
   /* ── the slip ────────────────────────────────────────────── */
   .k-slip {
     --rot: calc((var(--r, 3) - 3) * .55deg);
+    /* The card itself lies straight: turned about its middle, a card thousands of pixels tall (photos, the
+       edit form) swings its top off the screen. Its stamp, tape and photo still lean by --rot. */
+    --lean: 0deg;
     --tint: var(--tint-local);
     position: relative;
     margin: 0 8px;
@@ -307,8 +310,13 @@
     background: var(--slip);
     border-radius: var(--radius-slip);
     box-shadow: var(--shadow-slip);
-    transform: rotate(var(--rot));
+    transform: rotate(var(--lean));
+    transform-origin: 50% min(50%, 200px);
     scroll-margin-top: 84px;
+  }
+  /* a sealed envelope is always short, so it can lean */
+  .k-slip.k-env {
+    --lean: var(--rot);
   }
   .k-slip:nth-child(even) {
     margin-left: 18px;
